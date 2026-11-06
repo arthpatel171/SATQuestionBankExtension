@@ -1,0 +1,96 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Fun Button World</title>
+
+    <style>
+        body {
+            background: linear-gradient(135deg, #a1e8ff, #e6c5ff);
+            font-family: Arial, sans-serif;
+            text-align: center;
+            padding: 50px;
+        }
+
+        h1 {
+            color: #5834a5;
+            font-size: 45px;
+        }
+
+        p {
+            color: #555;
+            font-size: 20px;
+        }
+
+        .buttons {
+            display: flex;
+            justify-content: center;
+            flex-wrap: wrap;
+            gap: 25px;
+            margin-top: 50px;
+        }
+
+        button {
+            border: none;
+            border-radius: 18px;
+            padding: 20px 35px;
+            font-size: 22px;
+            font-weight: bold;
+            color: white;
+            cursor: pointer;
+
+            box-shadow: 0 8px 0 rgba(0, 0, 0, 0.2);
+
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+
+        button:active {
+            transform: translateY(8px);
+            box-shadow: 0 0 0 rgba(0, 0, 0, 0.2);
+        }
+
+        .red {
+            background-color: #ff5c70;
+        }
+
+        .blue {
+            background-color: #4199ff;
+        }
+
+        .green {
+            background-color: #38c98b;
+        }
+
+        .yellow {
+            background-color: #ffbd35;
+        }
+
+        .purple {
+            background-color: #a66cff;
+        }
+
+        .orange {
+            background-color: #ff914d;
+        }
+
+    </style>
+</head>
+
+<body>
+
+    <h1>🌈 Fun Button World! 🌈</h1>
+
+    <p>Welcome to the world of colorful buttons!</p>
+    <p>Click a button and watch it move!</p>
+
+    <div class="buttons">
+        <button class="red">❤️ Red</button>
+        <button class="blue">💙 Blue</button>
+        <button class="green">💚 Green</button>
+        <button class="yellow">⭐ Yellow</button>
+        <button class="purple">💜 Purple</button>
+        <button class="orange">🧡 Orange</button>
+    </div>
+
+</body>
+</html>

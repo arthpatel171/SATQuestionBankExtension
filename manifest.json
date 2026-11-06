@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "SAT Suite Question Bank Controls",
+  "version": "1.0.0",
+  "description": "Adds question-status buttons beside the Next button in the SAT Suite Educator Question Bank.",
+  "permissions": [
+    "storage"
+  ],
+  "action": {
+    "default_title": "Question statuses",
+    "default_popup": "popup.html"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://satsuiteeducatorquestionbank.collegeboard.org/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "content.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

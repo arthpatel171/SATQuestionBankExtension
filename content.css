@@ -1,0 +1,60 @@
+.question-bank-control {
+  border: none !important;
+  cursor: pointer;
+  margin-right: 8px;
+  box-shadow: 0 8px 0 rgba(0, 0, 0, 0.2) !important;
+  text-decoration: none !important;
+  transition: transform 0.1s, box-shadow 0.1s;
+}
+
+.question-bank-control:active {
+  transform: translateY(8px) !important;
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0.2) !important;
+}
+
+.question-bank-control-selected {
+  transform: translateY(8px) !important;
+  box-shadow: 0 0 0 rgba(0, 0, 0, 0.2) !important;
+}
+
+.question-bank-control-correct {
+  background-color: #198754 !important;
+  border-color: #198754 !important;
+  color: #ffffff !important;
+}
+
+.question-bank-control-incorrect {
+  background-color: #dc3545 !important;
+  border-color: #dc3545 !important;
+  color: #ffffff !important;
+}
+
+.question-bank-control-review {
+  background-color: #ffc107 !important;
+  border-color: #ffc107 !important;
+  color: #000000 !important;
+}
+
+.question-id-correct {
+  color: #198754 !important;
+}
+
+.question-id-incorrect {
+  color: #dc3545 !important;
+}
+
+.question-id-review {
+  color: #ffc107 !important;
+}
+
+.question-navigation-id-correct {
+  color: #198754 !important;
+}
+
+.question-navigation-id-incorrect {
+  color: #dc3545 !important;
+}
+
+.question-navigation-id-review {
+  color: #ffc107 !important;
+}
