@@ -128,11 +128,220 @@
     });
   }
 
+  function getAnswerCheckButton(list) {
+    const button = list.nextElementSibling;
+    return button?.classList.contains("question-choice-check-answer")
+      ? button
+      : null;
+  }
+
+  function getCorrectAnswerLetter(container) {
+    const answerPattern = /\bCorrect\s+Answer\s*:\s*([A-Z])\b/i;
+    const containerText = container.innerText || container.textContent;
+    const containerMatch = containerText.match(answerPattern);
+    if (containerMatch) {
+      return containerMatch[1].toUpperCase();
+    }
+
+    if (container !== document.body) {
+      const pageText = document.body.innerText || document.body.textContent;
+      const pageMatch = pageText.match(answerPattern);
+      if (pageMatch) {
+        return pageMatch[1].toUpperCase();
+      }
+    }
+    return null;
+  }
+
+  function getRationaleCheckbox(container) {
+    const checkboxes = Array.from(
+      container.querySelectorAll(
+        ".hide-rationale-checkbox input[type='checkbox']"
+      )
+    ).filter((checkbox) => !checkbox.disabled);
+
+    return (
+      checkboxes.find((checkbox) => checkbox.getClientRects().length > 0) ||
+      checkboxes[0] ||
+      null
+    );
+  }
+
+  function waitForCorrectAnswer(container) {
+    return new Promise((resolve) => {
+      const currentAnswer = getCorrectAnswerLetter(container);
+      if (currentAnswer) {
+        resolve(currentAnswer);
+        return;
+      }
+
+      let timeoutId;
+      const observer = new MutationObserver(() => {
+        const answer = getCorrectAnswerLetter(container);
+        if (answer) {
+          observer.disconnect();
+          clearTimeout(timeoutId);
+          resolve(answer);
+        }
+      });
+
+      observer.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
+
+      timeoutId = setTimeout(() => {
+        observer.disconnect();
+        resolve(null);
+      }, 5000);
+    });
+  }
+
+  function clearAnswerCheckResult(list) {
+    getAnswerOptions(list).forEach((option) => {
+      option.parentElement.classList.remove(
+        "question-choice-answer-correct",
+        "question-choice-answer-incorrect"
+      );
+    });
+
+    const button = getAnswerCheckButton(list);
+    if (button && button.dataset.checking !== "true") {
+      button.textContent = "Check answer";
+    }
+  }
+
+  async function checkSelectedAnswer(list, button) {
+    const selectedOption = getAnswerOptions(list).find(
+      (option) => option.getAttribute("aria-checked") === "true"
+    );
+    if (!selectedOption) {
+      return;
+    }
+
+    const dialog =
+      list.closest(".cb-modal-container") ||
+      list.closest(".cb-dialog-container") ||
+      document.body;
+    const rationaleCheckbox = getRationaleCheckbox(dialog);
+    if (!rationaleCheckbox) {
+      console.error(
+        'Could not find the "Show correct answer and explanation" control.'
+      );
+      return;
+    }
+
+    clearAnswerCheckResult(list);
+    const questionId = getQuestionId();
+    const listSignature = list.getAttribute(answerChoicesMarker);
+    const rationaleAnswerPromise = waitForCorrectAnswer(dialog);
+    button.dataset.checking = "true";
+    button.disabled = true;
+    button.textContent = "Checking...";
+    if (!rationaleCheckbox.checked) {
+      rationaleCheckbox.click();
+    }
+
+    const correctLetter = await rationaleAnswerPromise;
+    if (correctLetter && rationaleCheckbox.checked) {
+      rationaleCheckbox.click();
+    }
+    delete button.dataset.checking;
+
+    const currentSelection = getAnswerOptions(list).find(
+      (option) => option.getAttribute("aria-checked") === "true"
+    );
+    if (
+      !list.isConnected ||
+      !selectedOption.isConnected ||
+      list.getAttribute(answerChoicesMarker) !== listSignature ||
+      getQuestionId() !== questionId ||
+      currentSelection !== selectedOption
+    ) {
+      button.textContent = "Check answer";
+      if (list.isConnected) {
+        updateAnswerCheckButton(list);
+      }
+      return;
+    }
+
+    if (!correctLetter) {
+      console.error(
+        'Could not read a "Correct Answer: [letter]" label from the explanation.'
+      );
+      updateAnswerCheckButton(list);
+      return;
+    }
+
+    const correctOption = getAnswerOptions(list).find(
+      (option) =>
+        option.querySelector(".question-choice-letter")?.textContent ===
+        correctLetter
+    );
+    if (!correctOption) {
+      console.error(
+        `The explanation gives ${correctLetter}, but that choice was not found.`
+      );
+      updateAnswerCheckButton(list);
+      return;
+    }
+
+    correctOption.parentElement.classList.add("question-choice-answer-correct");
+    if (selectedOption !== correctOption) {
+      selectedOption.parentElement.classList.add(
+        "question-choice-answer-incorrect"
+      );
+    }
+    updateAnswerCheckButton(list);
+  }
+
+  function ensureAnswerCheckButton(list) {
+    let button = getAnswerCheckButton(list);
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "question-choice-check-answer";
+      button.textContent = "Check answer";
+      list.insertAdjacentElement("afterend", button);
+    }
+
+    if (!button.hasAttribute("data-question-check-handler")) {
+      button.addEventListener("click", () => {
+        checkSelectedAnswer(list, button);
+      });
+      button.setAttribute("data-question-check-handler", "true");
+    }
+
+    const feedback = button.nextElementSibling;
+    if (feedback?.classList.contains("question-choice-feedback")) {
+      feedback.remove();
+    }
+
+    return button;
+  }
+
+  function updateAnswerCheckButton(list) {
+    const button = ensureAnswerCheckButton(list);
+    const hasSelection = getAnswerOptions(list).some(
+      (option) => option.getAttribute("aria-checked") === "true"
+    );
+    button.hidden = !hasSelection;
+    button.disabled = !hasSelection || button.dataset.checking === "true";
+    if (
+      button.dataset.checking !== "true" &&
+      button.textContent !== "Check answer"
+    ) {
+      button.textContent = "Check answer";
+    }
+  }
+
   function selectAnswerOption(option, list) {
     if (option.getAttribute("aria-disabled") === "true") {
       return;
     }
 
+    clearAnswerCheckResult(list);
     getAnswerOptions(list).forEach((answerOption) => {
       const selected = answerOption === option;
       answerOption.setAttribute("aria-checked", String(selected));
@@ -142,6 +351,7 @@
       );
     });
     updateAnswerOptionTabStops(list);
+    updateAnswerCheckButton(list);
   }
 
   function addAnswerChoiceControls() {
@@ -159,6 +369,7 @@
       ].join("\n");
 
       if (list.getAttribute(answerChoicesMarker) === signature) {
+        updateAnswerCheckButton(list);
         return;
       }
 
@@ -191,6 +402,11 @@
             );
           }
         });
+        const checkButton = getAnswerCheckButton(list);
+        if (checkButton) {
+          checkButton.hidden = true;
+        }
+        clearAnswerCheckResult(list);
       }
 
       list.classList.add("question-choice-list");
@@ -278,6 +494,7 @@
             eliminateLabel.setAttribute("aria-hidden", "true");
             eliminateButton.appendChild(eliminateLabel);
             eliminateButton.addEventListener("click", () => {
+              clearAnswerCheckResult(list);
               const eliminated =
                 eliminateButton.getAttribute("aria-pressed") !== "true";
               eliminateButton.setAttribute("aria-pressed", String(eliminated));
@@ -301,6 +518,7 @@
                 row.classList.remove("question-choice-selected");
               }
               updateAnswerOptionTabStops(list);
+              updateAnswerCheckButton(list);
             });
             row.appendChild(eliminateButton);
           }
@@ -314,6 +532,10 @@
           );
           row.classList.add("question-choice-row");
         });
+
+      const checkButton = ensureAnswerCheckButton(list);
+      checkButton.hidden = true;
+      checkButton.disabled = true;
 
       list.setAttribute(answerChoicesMarker, signature);
       updateAnswerOptionTabStops(list);

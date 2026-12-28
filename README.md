@@ -13,8 +13,10 @@ extension popup to see all stored question IDs in their corresponding colors.
 
 Answer choices appear as lettered cards. Click a card to select it, or click the
 crossed-letter control beside it to eliminate it; eliminated choices can be
-restored with Undo. These choice interactions reset when the question changes.
-Answer checking is not included yet.
+restored with Undo. Select a choice and use Check answer to reveal the site's
+explanation; the extension reads its `Correct Answer: X` label and marks the
+selected and correct choices. Choice interactions reset when the question
+changes.
 
 ## Install locally
 
