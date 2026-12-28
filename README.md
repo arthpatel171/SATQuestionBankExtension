@@ -11,6 +11,11 @@ This Chrome extension adds three visible buttons to the left of the existing
 Clicking a button colors the current question ID and stores its status. Open the
 extension popup to see all stored question IDs in their corresponding colors.
 
+Answer choices appear as lettered cards. Click a card to select it, or click the
+crossed-letter control beside it to eliminate it; eliminated choices can be
+restored with Undo. These choice interactions reset when the question changes.
+Answer checking is not included yet.
+
 ## Install locally
 
 1. Open `chrome://extensions`.
