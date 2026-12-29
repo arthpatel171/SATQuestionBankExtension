@@ -86,7 +86,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (
       typeof sender.tab?.id !== "number" ||
       typeof message.questionId !== "string" ||
-      !Number.isFinite(message.startedAt)
+      !Number.isFinite(message.startedAt) ||
+      (message.section !== undefined &&
+        message.section !== null &&
+        typeof message.section !== "string") ||
+      (message.domain !== undefined &&
+        message.domain !== null &&
+        typeof message.domain !== "string")
     ) {
       console.error("Received invalid question stopwatch start data.");
       sendResponse({ success: false });
@@ -100,13 +106,58 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           questionId: message.questionId,
           startedAt: message.startedAt,
           stoppedAt: null,
-          answerOutcome: null
+          answerOutcome: null,
+          answer: null,
+          section: message.section || null,
+          domain: message.domain || null
         }
       })
     )
       .then(() => sendResponse({ success: true }))
       .catch((error) => {
         console.error("Unable to start the question stopwatch.", error);
+        sendResponse({ success: false });
+      });
+    return true;
+  }
+
+  if (message.type === "updateQuestionMetadata") {
+    if (
+      typeof sender.tab?.id !== "number" ||
+      typeof message.questionId !== "string" ||
+      (message.section !== null && typeof message.section !== "string") ||
+      (message.domain !== null && typeof message.domain !== "string")
+    ) {
+      console.error("Received invalid question metadata.");
+      sendResponse({ success: false });
+      return;
+    }
+
+    enqueueStopwatchUpdate(() =>
+      chrome.storage.session.get(stopwatchStorageKey).then((result) => {
+        const timer = result[stopwatchStorageKey];
+        if (
+          !timer ||
+          timer.tabId !== sender.tab.id ||
+          timer.questionId !== message.questionId
+        ) {
+          return { updated: false };
+        }
+
+        return chrome.storage.session
+          .set({
+            [stopwatchStorageKey]: {
+              ...timer,
+              section: message.section,
+              domain: message.domain
+            }
+          })
+          .then(() => ({ updated: true }));
+      })
+    )
+      .then(({ updated }) => sendResponse({ success: true, updated }))
+      .catch((error) => {
+        console.error("Unable to update question metadata.", error);
         sendResponse({ success: false });
       });
     return true;

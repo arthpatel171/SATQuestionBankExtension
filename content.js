@@ -18,9 +18,11 @@
     "question-navigation-id-review"
   ];
   const statusesStorageKey = "questionStatuses";
+  const mistakesLogStorageKey = "satMistakeLog";
   const stopwatchStorageKey = "questionStopwatch";
   let questionStatusWriteQueue = Promise.resolve();
   let activeStopwatchQuestionId = null;
+  let activeStopwatchMetadata = { section: null, domain: null };
   let extensionContextInvalidated = false;
   let pageObserver = null;
   let excludeActiveQuestionsCheckTimer = null;
@@ -100,6 +102,59 @@
     return match ? match[1] : null;
   }
 
+  function addQuestionResetButton() {
+    const questionIdElement = getQuestionIdElement();
+    const header = questionIdElement?.closest(".cb-dialog-header");
+    if (!questionIdElement || !header || header.querySelector(".question-bank-reset")) {
+      return;
+    }
+
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "question-bank-reset";
+    button.setAttribute("aria-label", "Reset all saved data for this question");
+    button.title = "Clear saved status, mistake note, and timer for this question";
+    button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 8.5A9 9 0 1 1 3 12"></path><path d="M3.5 3.5v5h5"></path></svg>';
+    button.addEventListener("click", () => {
+      const questionId = getQuestionId();
+      if (!questionId) {
+        return;
+      }
+
+      if (
+        !window.confirm(
+          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry.`
+        )
+      ) {
+        return;
+      }
+
+      button.disabled = true;
+      button.title = "Resetting question data…";
+      resetStoredQuestionData(questionId).then((wasReset) => {
+        button.disabled = false;
+        if (!wasReset) {
+          button.title = "Could not reset this question's saved data.";
+          return;
+        }
+
+        clearCurrentQuestionAnswerUi();
+        activeStopwatchQuestionId = questionId;
+        activeStopwatchMetadata = getQuestionMetadata();
+        sendStopwatchMessage({
+          type: "startQuestionStopwatch",
+          questionId,
+          startedAt: Date.now(),
+          section: activeStopwatchMetadata.section,
+          domain: activeStopwatchMetadata.domain
+        });
+        button.title = "Question data reset.";
+      });
+    });
+
+    questionIdElement.appendChild(button);
+  }
+
   function getQuestionMetadata() {
     const questionContainer =
       getQuestionIdElement()?.closest(".cb-dialog-content") || document;
@@ -130,18 +185,36 @@
     const questionId = getQuestionId();
     if (!questionId) {
       activeStopwatchQuestionId = null;
+      activeStopwatchMetadata = { section: null, domain: null };
       return;
     }
 
+    const metadata = getQuestionMetadata();
     if (questionId === activeStopwatchQuestionId) {
+      if (
+        (metadata.section || metadata.domain) &&
+        (metadata.section !== activeStopwatchMetadata.section ||
+          metadata.domain !== activeStopwatchMetadata.domain)
+      ) {
+        activeStopwatchMetadata = metadata;
+        sendStopwatchMessage({
+          type: "updateQuestionMetadata",
+          questionId,
+          section: metadata.section,
+          domain: metadata.domain
+        });
+      }
       return;
     }
 
     activeStopwatchQuestionId = questionId;
+    activeStopwatchMetadata = metadata;
     sendStopwatchMessage({
       type: "startQuestionStopwatch",
       questionId,
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      section: metadata.section,
+      domain: metadata.domain
     });
   }
 
@@ -172,6 +245,43 @@
       section: metadata.section,
       domain: metadata.domain
     });
+  }
+
+  function createManualAnswerOverrideButtons(onChoose) {
+    const controls = document.createElement("div");
+    controls.className = "question-answer-manual-overrides";
+    controls.hidden = true;
+
+    [
+      { isCorrect: true, label: "I was right" },
+      { isCorrect: false, label: "I was wrong" }
+    ].forEach(({ isCorrect, label }) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.dataset.outcome = isCorrect ? "correct" : "incorrect";
+      button.addEventListener("click", () => {
+        controls.querySelectorAll("button").forEach((option) => {
+          option.classList.toggle("selected", option === button);
+        });
+        onChoose(isCorrect);
+      });
+      controls.appendChild(button);
+    });
+
+    return controls;
+  }
+
+  function setManualAnswerOverridesVisible(controls, visible) {
+    if (!controls) {
+      return;
+    }
+    controls.hidden = !visible;
+    if (!visible) {
+      controls.querySelectorAll("button").forEach((button) => {
+        button.classList.remove("selected");
+      });
+    }
   }
 
   function openStopwatchOnQuestionNavigation(event) {
@@ -383,6 +493,71 @@
     });
   }
 
+  function resetStoredQuestionData(questionId) {
+    const resetPromise = questionStatusWriteQueue.then(
+      () =>
+        new Promise((resolve, reject) => {
+          if (extensionContextInvalidated) {
+            reject(new Error("Extension context invalidated"));
+            return;
+          }
+
+          try {
+            chrome.storage.local.get(
+              { [statusesStorageKey]: {}, [mistakesLogStorageKey]: [] },
+              (result) => {
+                if (chrome.runtime.lastError) {
+                  reject(chrome.runtime.lastError);
+                  return;
+                }
+
+                const storedStatuses = result[statusesStorageKey];
+                const statuses =
+                  storedStatuses &&
+                  typeof storedStatuses === "object" &&
+                  !Array.isArray(storedStatuses)
+                    ? storedStatuses
+                    : {};
+                delete statuses[questionId];
+
+                const storedMistakes = result[mistakesLogStorageKey];
+                const changes = { [statusesStorageKey]: statuses };
+                if (Array.isArray(storedMistakes)) {
+                  changes[mistakesLogStorageKey] = storedMistakes.filter(
+                    (entry) => entry?.questionId !== questionId
+                  );
+                }
+
+                try {
+                  chrome.storage.local.set(changes, () => {
+                    if (chrome.runtime.lastError) {
+                      reject(chrome.runtime.lastError);
+                      return;
+                    }
+                    updateQuestionNavigationColors(statuses);
+                    updateCurrentQuestionIdColor(statuses);
+                    resolve();
+                  });
+                } catch (error) {
+                  reject(error);
+                }
+              }
+            );
+          } catch (error) {
+            reject(error);
+          }
+        })
+    );
+
+    questionStatusWriteQueue = resetPromise.catch(() => {});
+    return resetPromise
+      .then(() => true)
+      .catch((error) => {
+        handleExtensionApiError(error, "Unable to reset question data.");
+        return false;
+      });
+  }
+
   function saveQuestionOutcome(questionId, outcome) {
     updateQuestionStatus(questionId, (record) => {
       record.outcome = outcome;
@@ -432,6 +607,67 @@
       : null;
   }
 
+  function getAnswerManualOverrideControls(list, create = false) {
+    const checkButton = getAnswerCheckButton(list);
+    if (!checkButton) {
+      return null;
+    }
+
+    let controls = checkButton.nextElementSibling;
+    if (!controls?.classList.contains("question-choice-manual-overrides")) {
+      controls = null;
+    }
+    if (!controls && create) {
+      controls = createManualAnswerOverrideButtons((isCorrect) => {
+        const selectedOption = getAnswerOptions(list).find(
+          (option) => option.getAttribute("aria-checked") === "true"
+        );
+        if (!selectedOption) {
+          setManualAnswerOverridesVisible(controls, false);
+          return;
+        }
+
+        clearAnswerCheckResult(list);
+        selectedOption.parentElement.classList.add(
+          isCorrect
+            ? "question-choice-answer-correct"
+            : "question-choice-answer-incorrect"
+        );
+        setManualAnswerOverridesVisible(controls, true);
+        controls.querySelectorAll("button").forEach((button) => {
+          button.classList.toggle(
+            "selected",
+            button.dataset.outcome === (isCorrect ? "correct" : "incorrect")
+          );
+        });
+
+        const selectedLetter = selectedOption
+          .querySelector(".question-choice-letter")
+          ?.textContent.trim();
+        const answer = selectedLetter
+          ? `${selectedLetter}. ${getAnswerChoiceText(selectedOption)}`
+          : getAnswerChoiceText(selectedOption);
+        const questionId = getQuestionId();
+        if (questionId) {
+          const metadata = getQuestionMetadata();
+          saveQuestionOutcome(questionId, isCorrect ? "correct" : "incorrect");
+          recordStopwatchAnswerOutcome(questionId, isCorrect, answer, metadata);
+        }
+      });
+      controls.classList.add("question-choice-manual-overrides");
+      checkButton.insertAdjacentElement("afterend", controls);
+    }
+
+    return controls;
+  }
+
+  function showAnswerManualOverrides(list) {
+    setManualAnswerOverridesVisible(
+      getAnswerManualOverrideControls(list, true),
+      true
+    );
+  }
+
   function getCorrectAnswerLetter(container) {
     const answerPattern = /\bCorrect\s+Answer\s*:\s*([A-Z])\b/i;
     const containerText = container.innerText || container.textContent;
@@ -448,6 +684,168 @@
       }
     }
     return null;
+  }
+
+  function getTextIncludingMath(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      return node.nodeValue || "";
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return "";
+    }
+
+    if (node.tagName.toLowerCase() === "mjx-container") {
+      return node.getAttribute("aria-label") || node.textContent || "";
+    }
+
+    return Array.from(node.childNodes)
+      .map((child) => getTextIncludingMath(child))
+      .join("");
+  }
+
+  function cleanCorrectAnswerText(answer) {
+    return answer
+      .replace(/\s+(?:The correct answer|One method|It(?:'s| is) given|It follows|Note that|Therefore)\b.*$/i, "")
+      .trim()
+      .replace(/[.;]\s*$/, "")
+      .trim();
+  }
+
+  function getCorrectAnswerText(container) {
+    const answerContent = container.querySelector(".answer-content") || container;
+    const answerLabels = answerContent.querySelectorAll("p, h1, h2, h3, h4, h5, strong");
+    for (const element of answerLabels) {
+      const elementText = getTextIncludingMath(element).replace(/\s+/g, " ").trim();
+      const match = elementText.match(/^Correct\s+Answer\s*:\s*(.*)$/i);
+      if (match) {
+        const answer = cleanCorrectAnswerText(match[1]);
+        if (answer) {
+          return answer;
+        }
+      }
+    }
+
+    const text = (answerContent.innerText || answerContent.textContent || "")
+      .replace(/\r/g, "")
+      .replace(/\u00a0/g, " ");
+    const lines = text.split("\n");
+
+    for (let index = 0; index < lines.length; index += 1) {
+      const match = lines[index].match(/\bCorrect\s+Answer\s*:\s*(.*)/i);
+      if (!match) {
+        continue;
+      }
+
+      const answer = cleanCorrectAnswerText(
+        match[1].trim() || lines[index + 1]?.trim() || ""
+      );
+      return answer.replace(/\s+/g, " ").trim() || null;
+    }
+
+    return null;
+  }
+
+  function waitForCorrectAnswerText(container) {
+    return new Promise((resolve) => {
+      const currentAnswer = getCorrectAnswerText(container);
+      if (currentAnswer) {
+        resolve(currentAnswer);
+        return;
+      }
+
+      let timeoutId;
+      const observer = new MutationObserver(() => {
+        const answer = getCorrectAnswerText(container);
+        if (answer) {
+          observer.disconnect();
+          clearTimeout(timeoutId);
+          resolve(answer);
+        }
+      });
+
+      observer.observe(container, {
+        childList: true,
+        characterData: true,
+        subtree: true
+      });
+
+      timeoutId = setTimeout(() => {
+        observer.disconnect();
+        resolve(null);
+      }, 5000);
+    });
+  }
+
+  function greatestCommonDivisor(first, second) {
+    let left = first < 0n ? -first : first;
+    let right = second < 0n ? -second : second;
+    while (right !== 0n) {
+      [left, right] = [right, left % right];
+    }
+    return left;
+  }
+
+  function makeRational(numerator, denominator) {
+    if (denominator === 0n) {
+      return null;
+    }
+    const sign = denominator < 0n ? -1n : 1n;
+    const divisor = greatestCommonDivisor(numerator, denominator);
+    return {
+      numerator: (numerator / divisor) * sign,
+      denominator: (denominator / divisor) * sign
+    };
+  }
+
+  function parseNumericAnswer(value) {
+    const text = value
+      .trim()
+      .replace(/[−–]/g, "-")
+      .replace(/\\frac\s*\{\s*([+-]?\d+)\s*\}\s*\{\s*(\d+)\s*\}/i, "$1/$2")
+      .replace(/(?:start\s+)?fraction\s+([+-]?\d+)\s+over\s+(\d+)(?:\s+end\s+fraction)?/i, "$1/$2")
+      .replace(/\s+over\s+/i, "/")
+      .trim();
+    const mixedMatch = text.match(/^([+-]?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
+    if (mixedMatch) {
+      const sign = mixedMatch[1] === "-" ? -1n : 1n;
+      const whole = BigInt(mixedMatch[2]);
+      const numerator = BigInt(mixedMatch[3]);
+      const denominator = BigInt(mixedMatch[4]);
+      return makeRational(sign * (whole * denominator + numerator), denominator);
+    }
+
+    const fractionMatch = text.match(/^([+-]?\d+)\s*\/\s*([+-]?\d+)$/);
+    if (fractionMatch) {
+      return makeRational(BigInt(fractionMatch[1]), BigInt(fractionMatch[2]));
+    }
+
+    const decimalMatch = text.match(/^([+-]?)(?:(\d+)(?:\.(\d*))?|\.(\d+))$/);
+    if (!decimalMatch) {
+      return null;
+    }
+    const sign = decimalMatch[1] === "-" ? -1n : 1n;
+    const whole = decimalMatch[2] || "0";
+    const decimal = decimalMatch[3] ?? decimalMatch[4] ?? "";
+    const denominator = 10n ** BigInt(decimal.length);
+    const numerator = BigInt(`${whole}${decimal}` || "0") * sign;
+    return makeRational(numerator, denominator);
+  }
+
+  function isEquivalentNumericAnswer(userAnswer, correctAnswerText) {
+    const submitted = parseNumericAnswer(userAnswer);
+    if (!submitted) {
+      return false;
+    }
+
+    return correctAnswerText
+      .split(/[,;]/)
+      .map((answer) => parseNumericAnswer(answer))
+      .some(
+        (correct) =>
+          correct &&
+          submitted.numerator * correct.denominator ===
+            correct.numerator * submitted.denominator
+      );
   }
 
   function getRationaleCheckbox(container) {
@@ -507,6 +905,78 @@
     if (button && button.dataset.checking !== "true") {
       button.textContent = "Check answer";
     }
+    setManualAnswerOverridesVisible(
+      getAnswerManualOverrideControls(list),
+      false
+    );
+  }
+
+  function clearCurrentQuestionAnswerUi() {
+    document.querySelectorAll(answerChoicesSelector).forEach((list) => {
+      getAnswerOptions(list).forEach((option) => {
+        option.setAttribute("aria-checked", "false");
+        option.removeAttribute("aria-disabled");
+        option.parentElement.classList.remove(
+          "question-choice-selected",
+          "question-choice-eliminated",
+          "question-choice-answer-correct",
+          "question-choice-answer-incorrect"
+        );
+
+        const eliminateButton = option.parentElement.querySelector(
+          ":scope > .question-choice-eliminate"
+        );
+        const letter = option.querySelector(".question-choice-letter")?.textContent;
+        if (eliminateButton && letter) {
+          eliminateButton.setAttribute("aria-pressed", "false");
+          eliminateButton.setAttribute("aria-label", `Eliminate choice ${letter}`);
+          eliminateButton.querySelector(
+            ".question-choice-eliminate-label"
+          ).textContent = letter;
+        }
+      });
+
+      const checkButton = getAnswerCheckButton(list);
+      if (checkButton) {
+        delete checkButton.dataset.checking;
+        checkButton.textContent = "Check answer";
+        checkButton.disabled = true;
+        checkButton.hidden = true;
+      }
+      setManualAnswerOverridesVisible(
+        getAnswerManualOverrideControls(list),
+        false
+      );
+      updateAnswerOptionTabStops(list);
+    });
+
+    document.querySelectorAll(".question-free-response").forEach((controls) => {
+      controls.classList.remove(
+        "question-free-response-correct",
+        "question-free-response-incorrect"
+      );
+      const input = controls.querySelector(".question-free-response-input");
+      const button = controls.querySelector(".question-free-response-check");
+      const feedback = controls.querySelector(".question-free-response-feedback");
+      input.value = "";
+      button.disabled = true;
+      button.textContent = "Check answer";
+      feedback.textContent = "";
+      setManualAnswerOverridesVisible(
+        controls.querySelector(".question-free-response-manual-overrides"),
+        false
+      );
+    });
+
+    const questionIdElement = getQuestionIdElement();
+    const dialog =
+      questionIdElement?.closest(".cb-modal-container") ||
+      questionIdElement?.closest(".cb-dialog-container") ||
+      document;
+    const rationaleCheckbox = getRationaleCheckbox(dialog);
+    if (rationaleCheckbox?.checked) {
+      rationaleCheckbox.click();
+    }
   }
 
   async function checkSelectedAnswer(list, button) {
@@ -526,6 +996,7 @@
       console.error(
         'Could not find the "Show correct answer and explanation" control.'
       );
+      showAnswerManualOverrides(list);
       return;
     }
 
@@ -568,6 +1039,7 @@
         'Could not read a "Correct Answer: [letter]" label from the explanation.'
       );
       updateAnswerCheckButton(list);
+      showAnswerManualOverrides(list);
       return;
     }
 
@@ -581,6 +1053,7 @@
         `The explanation gives ${correctLetter}, but that choice was not found.`
       );
       updateAnswerCheckButton(list);
+      showAnswerManualOverrides(list);
       return;
     }
 
@@ -609,6 +1082,7 @@
     } else {
       console.error("Could not save the checked answer without a question ID.");
     }
+    showAnswerManualOverrides(list);
     updateAnswerCheckButton(list);
   }
 
@@ -645,6 +1119,12 @@
     );
     button.hidden = !hasSelection;
     button.disabled = !hasSelection || button.dataset.checking === "true";
+    if (!hasSelection) {
+      setManualAnswerOverridesVisible(
+        getAnswerManualOverrideControls(list),
+        false
+      );
+    }
     if (
       button.dataset.checking !== "true" &&
       button.textContent !== "Check answer"
@@ -859,6 +1339,195 @@
     });
   }
 
+  async function checkFreeResponseAnswer(controls, input, button, feedback) {
+    const submittedAnswer = input.value.trim();
+    if (!submittedAnswer) {
+      return;
+    }
+    const manualOverrides = controls.querySelector(
+      ".question-free-response-manual-overrides"
+    );
+    setManualAnswerOverridesVisible(manualOverrides, false);
+
+    const questionId = getQuestionId();
+    const dialog =
+      controls.closest(".cb-modal-container") ||
+      controls.closest(".cb-dialog-container") ||
+      document.body;
+    const rationaleCheckbox = getRationaleCheckbox(dialog);
+    if (!rationaleCheckbox) {
+      feedback.textContent = "Could not find the answer explanation control.";
+      setManualAnswerOverridesVisible(manualOverrides, true);
+      return;
+    }
+
+    const answerPromise = waitForCorrectAnswerText(dialog);
+    button.disabled = true;
+    button.textContent = "Checking...";
+    if (!rationaleCheckbox.checked) {
+      rationaleCheckbox.click();
+    }
+
+    const correctAnswerText = await answerPromise;
+    if (correctAnswerText && rationaleCheckbox.checked) {
+      rationaleCheckbox.click();
+    }
+    button.textContent = "Check answer";
+
+    if (
+      !controls.isConnected ||
+      getQuestionId() !== questionId ||
+      controls.dataset.questionId !== questionId ||
+      input.value.trim() !== submittedAnswer
+    ) {
+      button.disabled = !input.value.trim();
+      return;
+    }
+
+    if (!correctAnswerText) {
+      feedback.textContent = "Could not read the correct answer from the explanation.";
+      button.disabled = !input.value.trim();
+      setManualAnswerOverridesVisible(manualOverrides, true);
+      return;
+    }
+
+    const isCorrect = isEquivalentNumericAnswer(submittedAnswer, correctAnswerText);
+    controls.classList.toggle("question-free-response-correct", isCorrect);
+    controls.classList.toggle("question-free-response-incorrect", !isCorrect);
+    feedback.textContent = isCorrect
+      ? "Correct!"
+      : `Incorrect. Correct answer: ${correctAnswerText}`;
+
+    if (questionId) {
+      const questionMetadata = getQuestionMetadata();
+      saveQuestionOutcome(questionId, isCorrect ? "correct" : "incorrect");
+      recordStopwatchAnswerOutcome(
+        questionId,
+        isCorrect,
+        submittedAnswer,
+        questionMetadata
+      );
+    } else {
+      console.error("Could not save the checked answer without a question ID.");
+    }
+    setManualAnswerOverridesVisible(manualOverrides, true);
+    button.disabled = !input.value.trim();
+  }
+
+  function addFreeResponseControls() {
+    const questionId = getQuestionId();
+    const questionIdElement = getQuestionIdElement();
+    const dialog =
+      questionIdElement?.closest(".cb-modal-container") ||
+      questionIdElement?.closest(".cb-dialog-container") ||
+      document;
+    const questionCard = dialog.querySelector("#question-card");
+    const answerContent = questionCard?.querySelector(".answer-content");
+    if (!answerContent || !questionId) {
+      return;
+    }
+
+    let controls = answerContent.querySelector(".question-free-response");
+    if (answerContent.querySelector(".answer-choices ul")) {
+      controls?.remove();
+      return;
+    }
+
+    if (!controls) {
+      controls = document.createElement("div");
+      controls.className = "question-free-response";
+
+      const label = document.createElement("label");
+      label.className = "question-free-response-label";
+      label.textContent = "Your answer";
+
+      const input = document.createElement("input");
+      input.className = "question-free-response-input";
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.autocomplete = "off";
+      input.setAttribute("aria-label", "Your answer");
+      label.appendChild(input);
+
+      const button = document.createElement("button");
+      button.className = "question-free-response-check";
+      button.type = "button";
+      button.textContent = "Check answer";
+      button.disabled = true;
+
+      const manualOverrides = createManualAnswerOverrideButtons((isCorrect) => {
+        controls.classList.toggle("question-free-response-correct", isCorrect);
+        controls.classList.toggle("question-free-response-incorrect", !isCorrect);
+        feedback.textContent = isCorrect
+          ? "Marked correct."
+          : "Marked incorrect.";
+        const currentQuestionId = getQuestionId();
+        const answer = input.value.trim();
+        if (currentQuestionId && answer) {
+          const metadata = getQuestionMetadata();
+          saveQuestionOutcome(
+            currentQuestionId,
+            isCorrect ? "correct" : "incorrect"
+          );
+          recordStopwatchAnswerOutcome(
+            currentQuestionId,
+            isCorrect,
+            answer,
+            metadata
+          );
+        }
+      });
+      manualOverrides.classList.add("question-free-response-manual-overrides");
+
+      const feedback = document.createElement("p");
+      feedback.className = "question-free-response-feedback";
+      feedback.setAttribute("role", "status");
+      feedback.setAttribute("aria-live", "polite");
+
+      input.addEventListener("input", () => {
+        controls.classList.remove(
+          "question-free-response-correct",
+          "question-free-response-incorrect"
+        );
+        feedback.textContent = "";
+        button.textContent = "Check answer";
+        button.disabled = !input.value.trim();
+        setManualAnswerOverridesVisible(manualOverrides, false);
+      });
+      button.addEventListener("click", () => {
+        stopStopwatchForCurrentQuestion();
+        checkFreeResponseAnswer(controls, input, button, feedback);
+      });
+
+      controls.append(label, button, manualOverrides, feedback);
+      const answerHeading = answerContent.querySelector(":scope > h5");
+      if (answerHeading) {
+        answerHeading.insertAdjacentElement("afterend", controls);
+      } else {
+        answerContent.appendChild(controls);
+      }
+    }
+
+    if (controls.dataset.questionId !== questionId) {
+      controls.dataset.questionId = questionId;
+      controls.classList.remove(
+        "question-free-response-correct",
+        "question-free-response-incorrect"
+      );
+      const input = controls.querySelector(".question-free-response-input");
+      const button = controls.querySelector(".question-free-response-check");
+      const feedback = controls.querySelector(".question-free-response-feedback");
+      const manualOverrides = controls.querySelector(
+        ".question-free-response-manual-overrides"
+      );
+      input.value = "";
+      button.disabled = true;
+      button.textContent = "Check answer";
+      feedback.textContent = "";
+      setManualAnswerOverridesVisible(manualOverrides, false);
+    }
+  }
+
   function addControls() {
     const nextButtons = document.querySelectorAll(
       "div.cb-align-right > button.cb-btn.cb-btn-black"
@@ -926,8 +1595,10 @@
     }, 500);
   }
 
+  addQuestionResetButton();
   addControls();
   addAnswerChoiceControls();
+  addFreeResponseControls();
   scheduleExcludeActiveQuestionsCheck();
   loadQuestionNavigationColors();
   startStopwatchForCurrentQuestion();
@@ -939,8 +1610,10 @@
       if (extensionContextInvalidated) {
         return;
       }
+      addQuestionResetButton();
       addControls();
       addAnswerChoiceControls();
+      addFreeResponseControls();
       scheduleExcludeActiveQuestionsCheck();
       loadQuestionNavigationColors();
       startStopwatchForCurrentQuestion();

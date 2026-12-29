@@ -17,6 +17,57 @@
   box-shadow: 0 0 0 rgba(0, 0, 0, 0.2) !important;
 }
 
+.cb-dialog-header {
+  display: flex !important;
+  align-items: center !important;
+  gap: 12px !important;
+}
+
+.cb-dialog-header h4#modalTitle {
+  display: flex !important;
+  align-items: center !important;
+  gap: 10px !important;
+  margin: 0 !important;
+}
+
+.cb-dialog-header > button[data-cb-modal-close="true"] {
+  margin-left: auto !important;
+}
+
+.question-bank-reset {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 4px;
+  border: 0 !important;
+  border-radius: 50%;
+  background: transparent !important;
+  color: #111111 !important;
+  cursor: pointer;
+}
+
+.question-bank-reset:hover {
+  background: #f0f0f0 !important;
+}
+
+.question-bank-reset svg {
+  width: 34px;
+  height: 34px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2.8;
+}
+
+.question-bank-reset:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
 .question-bank-control-review {
   background-color: #ffc107 !important;
   border-color: #ffc107 !important;
@@ -232,7 +283,8 @@
 }
 
 .question-choice-check-answer {
-  display: block;
+  display: inline-flex;
+  vertical-align: middle;
   margin-top: 16px;
   padding: 9px 18px;
   border: 0;
@@ -244,7 +296,137 @@
   font-family: "roboto";
 }
 
+.question-answer-manual-overrides {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  vertical-align: middle;
+}
+
+.question-answer-manual-overrides[hidden] {
+  display: none !important;
+}
+
+.question-choice-manual-overrides {
+  margin-top: 16px;
+}
+
+.question-answer-manual-overrides button {
+  min-height: 32px;
+  padding: 6px 10px;
+  border: 1px solid #9aa4b2;
+  border-radius: 5px;
+  background: #ffffff;
+  color: #303846;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.question-answer-manual-overrides button:hover {
+  background: #f3f5f8;
+}
+
+.question-answer-manual-overrides button.selected[data-outcome="correct"] {
+  border-color: #198754;
+  background: #eaf6ef;
+  color: #146c43;
+}
+
+.question-answer-manual-overrides button.selected[data-outcome="incorrect"] {
+  border-color: #dc3545;
+  background: #fff0f1;
+  color: #b02a37;
+}
+
 .question-choice-check-answer:disabled {
   cursor: not-allowed;
   opacity: 0.7;
+}
+
+.question-free-response {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #d5d5d5;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.question-free-response-label {
+  display: grid;
+  flex: 1 1 180px;
+  gap: 8px;
+  color: #222222;
+  font-family: Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.question-free-response-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 12px;
+  border: 1px solid #777777;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #111111;
+  font-family: Arial, sans-serif;
+  font-size: 16px;
+}
+
+.question-free-response-input:focus-visible {
+  border-color: #354ed1;
+  outline: 2px solid #354ed1;
+  outline-offset: 1px;
+}
+
+.question-free-response-check {
+  min-height: 42px;
+  padding: 9px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: #354ed1;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.question-free-response-check + .question-answer-manual-overrides {
+  margin-left: 8px;
+}
+
+.question-free-response-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.question-free-response-feedback {
+  flex: 1 0 100%;
+  margin: 0;
+  color: #222222;
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+}
+
+.question-free-response-correct {
+  border-color: #198754;
+}
+
+.question-free-response-correct .question-free-response-feedback {
+  color: #198754;
+}
+
+.question-free-response-incorrect {
+  border-color: #dc3545;
+}
+
+.question-free-response-incorrect .question-free-response-feedback {
+  color: #dc3545;
 }

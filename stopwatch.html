@@ -9,6 +9,7 @@
 <body>
   <header class="panel-header">
     <h1 id="panel-title">Question stopwatch</h1>
+    <output id="desmos-elapsed-time" class="desmos-header-time" role="timer" aria-live="off">00:00:00</output>
   </header>
   <nav class="view-switch" aria-label="Side panel view">
     <span class="view-switch-indicator" aria-hidden="true"></span>
@@ -17,6 +18,9 @@
     </button>
     <button type="button" class="view-switch-option" data-view="mistakes" aria-pressed="false">
       Mistakes log
+    </button>
+    <button type="button" class="view-switch-option" data-view="desmos" aria-label="Open Desmos calculator" aria-pressed="false" hidden>
+      Desmos
     </button>
   </nav>
   <main id="stopwatch-view">
@@ -51,6 +55,13 @@
     <p id="mistakes-log-empty">No SAT mistakes saved yet.</p>
     <div class="mistakes-list" id="mistakes-log-body" aria-live="polite"></div>
     <p id="mistakes-log-status" role="status" aria-live="polite"></p>
+  </section>
+  <section id="desmos-view" aria-label="Desmos graphing calculator" hidden>
+    <iframe
+      src="https://www.desmos.com/testing/cb-sat-ap/graphing"
+      title="College Board Desmos Graphing Calculator"
+      loading="lazy"
+    ></iframe>
   </section>
   <script src="stopwatch.js"></script>
 </body>

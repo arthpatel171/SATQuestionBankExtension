@@ -5,6 +5,8 @@ const mistakesLogStorageKey = "satMistakeLog";
 const panelTitleElement = document.querySelector("#panel-title");
 const stopwatchViewElement = document.querySelector("#stopwatch-view");
 const mistakesLogViewElement = document.querySelector("#mistakes-log-view");
+const desmosViewElement = document.querySelector("#desmos-view");
+const desmosElapsedTimeElement = document.querySelector("#desmos-elapsed-time");
 const viewSwitchElement = document.querySelector(".view-switch");
 const viewSwitchOptions = Array.from(
   document.querySelectorAll(".view-switch-option")
@@ -21,6 +23,12 @@ const mistakesLogEmptyElement = document.querySelector("#mistakes-log-empty");
 const mistakesLogStatusElement = document.querySelector("#mistakes-log-status");
 const mistakesLogCountElement = document.querySelector("#mistakes-log-count");
 const mistakesLogSearchElement = document.querySelector("#mistakes-log-search");
+const desmosDomains = new Set([
+  "Algebra",
+  "Advanced Math",
+  "Problem-Solving and Data Analysis",
+  "Geometry and Trigonometry"
+]);
 let currentTimer = null;
 let timerRevision = 0;
 let displayedTimerStartedAt = null;
@@ -28,6 +36,7 @@ let mistakesLogRevision = 0;
 let mistakesLogWriteQueue = Promise.resolve();
 let editingMistakeQuestionId = null;
 let currentMistakeEntries = [];
+let currentPanelView = "stopwatch";
 
 function formatElapsedTime(milliseconds) {
   const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
@@ -47,7 +56,9 @@ function renderStopwatch() {
     errorNotesSectionElement.hidden = true;
     questionIdElement.textContent = "Waiting for a question";
     elapsedTimeElement.textContent = "00:00:00";
+    desmosElapsedTimeElement.textContent = "00:00:00";
     timerStatusElement.textContent = "Choose a question to start";
+    updateDesmosAvailability(null);
     return;
   }
 
@@ -62,10 +73,25 @@ function renderStopwatch() {
   const isRunning = currentTimer.stoppedAt === null;
   const endTime = isRunning ? Date.now() : currentTimer.stoppedAt;
   questionIdElement.textContent = `Question ID: ${currentTimer.questionId}`;
-  elapsedTimeElement.textContent = formatElapsedTime(
-    endTime - currentTimer.startedAt
-  );
+  const elapsedTime = formatElapsedTime(endTime - currentTimer.startedAt);
+  elapsedTimeElement.textContent = elapsedTime;
+  desmosElapsedTimeElement.textContent = elapsedTime;
   timerStatusElement.textContent = isRunning ? "Running" : "Stopped";
+  updateDesmosAvailability(currentTimer);
+}
+
+function updateDesmosAvailability(timer) {
+  const isAvailable =
+    timer?.section === "Math" && desmosDomains.has(timer.domain);
+  const desmosOption = viewSwitchOptions.find(
+    (option) => option.dataset.view === "desmos"
+  );
+  desmosOption.hidden = !isAvailable;
+  viewSwitchElement.classList.toggle("has-desmos", isAvailable);
+
+  if (!isAvailable && currentPanelView === "desmos") {
+    showView("stopwatch");
+  }
 }
 
 function renderMistakesLog(entries) {
@@ -249,7 +275,7 @@ function openQuestionFromMistakesLog(questionId) {
       }
 
       mistakesLogStatusElement.textContent = "";
-      showMistakesLog(false);
+      showView("stopwatch");
     }
   );
 }
@@ -284,19 +310,35 @@ function loadMistakesLog() {
   });
 }
 
-function showMistakesLog(showLog) {
-  stopwatchViewElement.hidden = showLog;
-  mistakesLogViewElement.hidden = !showLog;
-  panelTitleElement.textContent = showLog
-    ? "SAT mistakes log"
-    : "Question stopwatch";
-  viewSwitchElement.classList.toggle("show-mistakes", showLog);
+function showView(viewName) {
+  if (viewName === "desmos") {
+    const desmosOption = viewSwitchOptions.find(
+      (option) => option.dataset.view === "desmos"
+    );
+    if (desmosOption.hidden) {
+      viewName = "stopwatch";
+    }
+  }
+
+  currentPanelView = viewName;
+  stopwatchViewElement.hidden = viewName !== "stopwatch";
+  mistakesLogViewElement.hidden = viewName !== "mistakes";
+  desmosViewElement.hidden = viewName !== "desmos";
+  panelTitleElement.textContent =
+    viewName === "mistakes"
+      ? "SAT mistakes log"
+      : viewName === "desmos"
+        ? "Desmos"
+        : "Question stopwatch";
+  viewSwitchElement.classList.toggle("show-mistakes", viewName === "mistakes");
+  viewSwitchElement.classList.toggle("show-desmos", viewName === "desmos");
+  document.body.classList.toggle("desmos-mode", viewName === "desmos");
   viewSwitchOptions.forEach((option) => {
-    const isActive = option.dataset.view === (showLog ? "mistakes" : "stopwatch");
+    const isActive = option.dataset.view === viewName;
     option.classList.toggle("active", isActive);
     option.setAttribute("aria-pressed", String(isActive));
   });
-  if (showLog) {
+  if (viewName === "mistakes") {
     loadMistakesLog();
   }
 }
@@ -465,7 +507,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 viewSwitchOptions.forEach((option) => {
   option.addEventListener("click", () => {
-    showMistakesLog(option.dataset.view === "mistakes");
+    showView(option.dataset.view);
   });
 });
 mistakesLogSearchElement.addEventListener("input", () => {
