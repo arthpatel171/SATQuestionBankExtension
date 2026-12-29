@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Question Stopwatch</title>
+  <link rel="stylesheet" href="stopwatch.css">
+</head>
+<body>
+  <header class="panel-header">
+    <h1 id="panel-title">Question stopwatch</h1>
+    <button
+      id="mistakes-log-toggle"
+      type="button"
+      aria-label="Open SAT mistakes log"
+      aria-expanded="false"
+      aria-controls="mistakes-log-view"
+    >
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M8 4.5h8a2 2 0 0 1 2 2V20H6V6.5a2 2 0 0 1 2-2Z"></path>
+        <path d="M9 4.5V3h6v1.5M9 9h6M9 12h6M9 15h4"></path>
+      </svg>
+    </button>
+  </header>
+  <main id="stopwatch-view">
+    <p id="question-id">Waiting for a question</p>
+    <output id="elapsed-time" role="timer" aria-live="off">00:00:00</output>
+    <p id="timer-status" role="status" aria-live="polite">Waiting for a question</p>
+    <section
+      id="error-notes-section"
+      class="error-notes"
+      aria-labelledby="error-notes-label"
+      hidden
+    >
+      <label id="error-notes-label" for="error-notes">Notes for Error Log</label>
+      <textarea id="error-notes" rows="6"></textarea>
+      <button id="save-error-note" type="button">Save</button>
+      <p id="error-note-status" role="status" aria-live="polite"></p>
+    </section>
+  </main>
+  <section id="mistakes-log-view" aria-labelledby="panel-title" hidden>
+    <p id="mistakes-log-empty">No SAT mistakes saved yet.</p>
+    <div class="table-container">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Question ID</th>
+            <th scope="col">Domain</th>
+            <th scope="col">Notes</th>
+          </tr>
+        </thead>
+        <tbody id="mistakes-log-body"></tbody>
+      </table>
+    </div>
+    <p id="mistakes-log-status" role="status" aria-live="polite"></p>
+  </section>
+  <script src="stopwatch.js"></script>
+</body>
+</html>

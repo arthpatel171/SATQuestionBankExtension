@@ -2,8 +2,6 @@
   "use strict";
 
   const controls = [
-    { label: "Correct", className: "question-bank-control-correct" },
-    { label: "Incorrect", className: "question-bank-control-incorrect" },
     { label: "Review", className: "question-bank-control-review" }
   ];
   const markerAttribute = "data-question-bank-controls";
@@ -20,6 +18,50 @@
     "question-navigation-id-review"
   ];
   const statusesStorageKey = "questionStatuses";
+  const stopwatchStorageKey = "questionStopwatch";
+  let questionStatusWriteQueue = Promise.resolve();
+  let activeStopwatchQuestionId = null;
+
+  function sendStopwatchMessage(message) {
+    chrome.runtime.sendMessage(message, (response) => {
+      const error = chrome.runtime.lastError;
+      if (error) {
+        console.error(
+          "Unable to communicate with the question stopwatch.",
+          error
+        );
+      } else if (response?.success === false) {
+        console.error(
+          "The question stopwatch could not process the request.",
+          message.type
+        );
+      }
+    });
+  }
+
+  function getQuestionStatusRecord(value) {
+    if (value === "review") {
+      return { outcome: null, review: true };
+    }
+    if (value === "correct" || value === "incorrect") {
+      return { outcome: value, review: false };
+    }
+    if (value && typeof value === "object" && !Array.isArray(value)) {
+      return {
+        outcome:
+          value.outcome === "correct" || value.outcome === "incorrect"
+            ? value.outcome
+            : null,
+        review: value.review === true
+      };
+    }
+    return { outcome: null, review: false };
+  }
+
+  function getVisibleQuestionStatus(value) {
+    const status = getQuestionStatusRecord(value);
+    return status.review ? "review" : status.outcome;
+  }
 
   function getQuestionIdElement() {
     return document.querySelector("h4#modalTitle");
@@ -30,6 +72,125 @@
     const match = questionId?.textContent.match(/Question ID:\s*(\S+)/i);
     return match ? match[1] : null;
   }
+
+  function getQuestionMetadata() {
+    const questionContainer =
+      getQuestionIdElement()?.closest(".cb-dialog-content") || document;
+    const banner =
+      questionContainer.querySelector(".question-banner") ||
+      document.querySelector(".question-banner");
+    const table = banner?.querySelector("table");
+    const headings = Array.from(table?.querySelectorAll("thead th") || []);
+    const row = table?.querySelector("tbody tr");
+    if (!row) {
+      return { section: null, domain: null };
+    }
+
+    function getColumnValue(label) {
+      const index = headings.findIndex(
+        (heading) => heading.textContent.trim().toLowerCase() === label
+      );
+      return index >= 0 ? row.children[index]?.textContent.trim() || null : null;
+    }
+
+    return {
+      section: getColumnValue("section"),
+      domain: getColumnValue("domain")
+    };
+  }
+
+  function startStopwatchForCurrentQuestion() {
+    const questionId = getQuestionId();
+    if (!questionId) {
+      activeStopwatchQuestionId = null;
+      return;
+    }
+
+    if (questionId === activeStopwatchQuestionId) {
+      return;
+    }
+
+    activeStopwatchQuestionId = questionId;
+    sendStopwatchMessage({
+      type: "startQuestionStopwatch",
+      questionId,
+      startedAt: Date.now()
+    });
+  }
+
+  function stopStopwatchForCurrentQuestion() {
+    const questionId = getQuestionId();
+    if (!questionId) {
+      return;
+    }
+
+    sendStopwatchMessage({
+      type: "stopQuestionStopwatch",
+      questionId,
+      stoppedAt: Date.now()
+    });
+  }
+
+  function recordStopwatchAnswerOutcome(
+    questionId,
+    isCorrect,
+    answer,
+    metadata
+  ) {
+    sendStopwatchMessage({
+      type: "recordQuestionAnswerOutcome",
+      questionId,
+      isCorrect,
+      answer,
+      section: metadata.section,
+      domain: metadata.domain
+    });
+  }
+
+  function openStopwatchOnQuestionNavigation(event) {
+    if (!(event.target instanceof Element)) {
+      return;
+    }
+
+    const button = event.target.closest("button");
+    if (!button) {
+      return;
+    }
+
+    const isQuestionId = button.matches("button.view-question-button[id]");
+    const isQuestionNavigation =
+      button.closest(".footer") &&
+      (button.textContent.trim() === "Back" ||
+        button.textContent.trim() === "Next");
+    if (isQuestionId || isQuestionNavigation) {
+      sendStopwatchMessage({ type: "openQuestionStopwatch" });
+    }
+  }
+
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (!message || message.type !== "openQuestionFromMistakeLog") {
+      return;
+    }
+
+    if (
+      sender.id !== chrome.runtime.id ||
+      typeof message.questionId !== "string"
+    ) {
+      sendResponse({ success: false });
+      return;
+    }
+
+    const questionButton = Array.from(
+      document.querySelectorAll("button.view-question-button[id]")
+    ).find((button) => button.id === message.questionId);
+    if (!questionButton) {
+      sendResponse({ success: false });
+      return;
+    }
+
+    questionButton.click();
+    sendResponse({ success: true });
+  });
 
   function updateQuestionIdColor(colorClass, questionId = getQuestionIdElement()) {
     if (!questionId) {
@@ -47,7 +208,7 @@
       .querySelectorAll("button.view-question-button[id]")
       .forEach((button) => {
         button.classList.remove(...questionNavigationColorClasses);
-        const status = statuses[button.id];
+        const status = getVisibleQuestionStatus(statuses[button.id]);
         if (status) {
           button.classList.add(`question-navigation-id-${status}`);
         }
@@ -72,29 +233,82 @@
 
   function updateCurrentQuestionIdColor(statuses) {
     const questionId = getQuestionId();
-    const status = questionId ? statuses[questionId] : null;
+    const statusRecord = getQuestionStatusRecord(
+      questionId ? statuses[questionId] : null
+    );
+    const status = statusRecord.review ? "review" : statusRecord.outcome;
     updateQuestionIdColor(status ? `question-id-${status}` : "");
+    document
+      .querySelectorAll(".question-bank-control-review")
+      .forEach((button) => {
+        button.classList.toggle(
+          "question-bank-control-selected",
+          statusRecord.review
+        );
+      });
   }
 
-  function saveQuestionStatus(questionId, status) {
-    chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
-      if (chrome.runtime.lastError) {
-        console.error("Unable to read question statuses.", chrome.runtime.lastError);
-        return;
-      }
+  function updateQuestionStatus(questionId, updateRecord) {
+    questionStatusWriteQueue = questionStatusWriteQueue.then(
+      () =>
+        new Promise((resolve) => {
+          chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
+            if (chrome.runtime.lastError) {
+              console.error(
+                "Unable to read question statuses.",
+                chrome.runtime.lastError
+              );
+              resolve();
+              return;
+            }
 
-      const statuses = result[statusesStorageKey];
-      if (status) {
-        statuses[questionId] = status;
-      } else {
-        delete statuses[questionId];
-      }
+            const storedStatuses = result[statusesStorageKey];
+            const statuses =
+              storedStatuses &&
+              typeof storedStatuses === "object" &&
+              !Array.isArray(storedStatuses)
+                ? storedStatuses
+                : {};
+            const record = getQuestionStatusRecord(statuses[questionId]);
+            updateRecord(record);
 
-      chrome.storage.local.set({ [statusesStorageKey]: statuses }, () => {
-        if (chrome.runtime.lastError) {
-          console.error("Unable to save question status.", chrome.runtime.lastError);
-        }
-      });
+            if (record.review || record.outcome) {
+              statuses[questionId] = record;
+            } else {
+              delete statuses[questionId];
+            }
+
+            chrome.storage.local.set(
+              { [statusesStorageKey]: statuses },
+              () => {
+                if (chrome.runtime.lastError) {
+                  console.error(
+                    "Unable to save question status.",
+                    chrome.runtime.lastError
+                  );
+                  resolve();
+                  return;
+                }
+
+                updateQuestionNavigationColors(statuses);
+                updateCurrentQuestionIdColor(statuses);
+                resolve();
+              }
+            );
+          });
+        })
+    );
+  }
+
+  function saveQuestionOutcome(questionId, outcome) {
+    updateQuestionStatus(questionId, (record) => {
+      record.outcome = outcome;
+    });
+  }
+
+  function toggleQuestionReview(questionId) {
+    updateQuestionStatus(questionId, (record) => {
+      record.review = !record.review;
     });
   }
 
@@ -287,11 +501,30 @@
       return;
     }
 
+    const isCorrect = selectedOption === correctOption;
+    const selectedLetter = selectedOption
+      .querySelector(".question-choice-letter")
+      ?.textContent.trim();
+    const selectedAnswer = selectedLetter
+      ? `${selectedLetter}. ${getAnswerChoiceText(selectedOption)}`
+      : getAnswerChoiceText(selectedOption);
+    const questionMetadata = getQuestionMetadata();
     correctOption.parentElement.classList.add("question-choice-answer-correct");
-    if (selectedOption !== correctOption) {
+    if (!isCorrect) {
       selectedOption.parentElement.classList.add(
         "question-choice-answer-incorrect"
       );
+    }
+    if (questionId) {
+      saveQuestionOutcome(questionId, isCorrect ? "correct" : "incorrect");
+      recordStopwatchAnswerOutcome(
+        questionId,
+        isCorrect,
+        selectedAnswer,
+        questionMetadata
+      );
+    } else {
+      console.error("Could not save the checked answer without a question ID.");
     }
     updateAnswerCheckButton(list);
   }
@@ -308,6 +541,7 @@
 
     if (!button.hasAttribute("data-question-check-handler")) {
       button.addEventListener("click", () => {
+        stopStopwatchForCurrentQuestion();
         checkSelectedAnswer(list, button);
       });
       button.setAttribute("data-question-check-handler", "true");
@@ -572,20 +806,8 @@
           const wasSelected = button.classList.contains(
             "question-bank-control-selected"
           );
-          container
-            .querySelectorAll(".question-bank-control-selected")
-            .forEach((selectedButton) => {
-              selectedButton.classList.remove("question-bank-control-selected");
-            });
-          if (!wasSelected) {
-            button.classList.add("question-bank-control-selected");
-            const status = className.replace("question-bank-control-", "");
-            updateQuestionIdColor(`question-id-${status}`);
-            saveQuestionStatus(questionId, status);
-          } else {
-            updateQuestionIdColor("");
-            saveQuestionStatus(questionId, "");
-          }
+          button.classList.toggle("question-bank-control-selected", !wasSelected);
+          toggleQuestionReview(questionId);
         });
         fragment.appendChild(button);
       });
@@ -598,11 +820,15 @@
   addControls();
   addAnswerChoiceControls();
   loadQuestionNavigationColors();
+  startStopwatchForCurrentQuestion();
+
+  document.addEventListener("click", openStopwatchOnQuestionNavigation, true);
 
   const observer = new MutationObserver(() => {
     addControls();
     addAnswerChoiceControls();
     loadQuestionNavigationColors();
+    startStopwatchForCurrentQuestion();
   });
   observer.observe(document.body, {
     childList: true,

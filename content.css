@@ -17,18 +17,6 @@
   box-shadow: 0 0 0 rgba(0, 0, 0, 0.2) !important;
 }
 
-.question-bank-control-correct {
-  background-color: #198754 !important;
-  border-color: #198754 !important;
-  color: #ffffff !important;
-}
-
-.question-bank-control-incorrect {
-  background-color: #dc3545 !important;
-  border-color: #dc3545 !important;
-  color: #ffffff !important;
-}
-
 .question-bank-control-review {
   background-color: #ffc107 !important;
   border-color: #ffc107 !important;

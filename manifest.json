@@ -2,13 +2,21 @@
   "manifest_version": 3,
   "name": "SAT Suite Question Bank Controls",
   "version": "1.0.0",
-  "description": "Adds question-status buttons beside the Next button in the SAT Suite Educator Question Bank.",
+  "description": "Adds question tracking, answer checking, and a stopwatch to the SAT Suite Educator Question Bank.",
+  "minimum_chrome_version": "116",
   "permissions": [
-    "storage"
+    "storage",
+    "sidePanel"
   ],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
   "action": {
     "default_title": "Question statuses",
     "default_popup": "popup.html"
+  },
+  "side_panel": {
+    "default_path": "stopwatch.html"
   },
   "content_scripts": [
     {

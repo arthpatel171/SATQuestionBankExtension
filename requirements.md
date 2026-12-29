@@ -12,6 +12,8 @@ mistakes for later review.
   an answer and check it.
 - When a checked answer is correct, mark the question ID green. When it is
   incorrect, mark the question ID red.
+- Do not provide separate manual Correct or Incorrect buttons; the answer
+  checking result is the source of those outcomes.
 - Provide a **Mark for Review** control beside the question ID. Marking a
   question for review makes its ID yellow, taking visual precedence over its
   correct or incorrect color.
@@ -27,14 +29,23 @@ mistakes for later review.
 - Start or reset the stopwatch when the newly opened question appears.
 - Stop the stopwatch when the user clicks **Check answer**, whether the answer
   is correct or incorrect.
+- Display the elapsed time and current question ID in the sidebar.
+- Store the current stopwatch state in Chrome session storage.
+- Require Chrome 116 or newer for programmatic side-panel opening.
 - Associate the displayed timing with the currently open question.
 
 ## 4. Error log
 
 - When an answer is incorrect, show a notes box below the stopwatch with the
-  prompt **Type notes for your error log**.
+  label **Notes for Error Log**. Keep it hidden until the answer checker
+  determines that the submitted answer is incorrect.
 - Provide a **Save** action that saves the note to a central, consolidated
   error log.
+- Store saved notes in Chrome local storage so the log remains available across
+  browser sessions.
+- Provide a clipboard icon at the top-right of the side panel that opens the
+  SAT mistakes log table.
+- The table must display the question ID, domain, and saved mistake notes.
 - Each error-log entry must include:
   - The user's submitted answer.
   - The question ID.
@@ -50,7 +61,7 @@ mistakes for later review.
   - Problem-Solving and Data Analysis
   - Geometry and Trigonometry
 - Make each question ID in the error log clickable; clicking it opens that
-  question in the Question Bank.
+  question in the active Question Bank tab.
 - Show the user's error-log notes together in one place for review.
 
 ## 5. Accuracy and search progress
@@ -101,6 +112,8 @@ mistakes for later review.
   stops it.
 - An incorrect answer allows the user to enter and submit an error note, and
   the saved log entry contains the answer, question ID, section, and domain.
+- Saving a note adds a row to the SAT mistakes log table, which is opened from
+  the clipboard icon in the side panel.
 - A question ID in the error log opens its corresponding Question Bank
   question.
 - Domain accuracy and the answered count for the current search results update

@@ -1,15 +1,15 @@
 # SATQuestionBankExtension
 Transforms the SAT Question bank into a more effective study tool by tracking questions, integrating Desmos, checking answers, and more.
 
-This Chrome extension adds three visible buttons to the left of the existing
-`Next` button on the SAT Suite Educator Question Bank:
+This Chrome extension adds a **Review** button beside the existing **Next**
+button on the SAT Suite Educator Question Bank:
 
-- Correct (green)
-- Incorrect (red)
 - Review (yellow)
 
-Clicking a button colors the current question ID and stores its status. Open the
-extension popup to see all stored question IDs in their corresponding colors.
+Checking an answer automatically marks its question ID green when correct or
+red when incorrect. Marking a question for review makes its ID yellow; clearing
+the review mark restores its saved answer outcome color. Open the extension
+popup to see saved question statuses.
 
 Answer choices appear as lettered cards. Click a card to select it, or click the
 crossed-letter control beside it to eliminate it; eliminated choices can be
@@ -18,7 +18,17 @@ explanation; the extension reads its `Correct Answer: X` label and marks the
 selected and correct choices. Choice interactions reset when the question
 changes.
 
+Opening a question by clicking its question ID, **Back**, or **Next** opens the
+Chrome side panel. Its stopwatch starts when the new question appears and stops
+when **Check answer** is clicked. An incorrect result reveals a **Notes for
+Error Log** textbox below the stopwatch. Save a note to add it to the SAT
+mistakes log, opened with the clipboard icon in the panel's top-right corner.
+The log lists the question ID, domain, and notes; clicking an ID opens that
+question in the active Question Bank tab.
+
 ## Install locally
+
+Chrome 116 or newer is required for the stopwatch side panel.
 
 1. Open `chrome://extensions`.
 2. Enable **Developer mode**.
