@@ -241,6 +241,7 @@
   color: #ffffff;
   font-size: 16px;
   font-weight: 600;
+  font-family: "roboto";
 }
 
 .question-choice-check-answer:disabled {

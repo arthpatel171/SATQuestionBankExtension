@@ -21,22 +21,49 @@
   const stopwatchStorageKey = "questionStopwatch";
   let questionStatusWriteQueue = Promise.resolve();
   let activeStopwatchQuestionId = null;
+  let extensionContextInvalidated = false;
+  let pageObserver = null;
+  let excludeActiveQuestionsCheckTimer = null;
+
+  function handleExtensionApiError(error, operation) {
+    const message = String(error?.message || error || "");
+    if (/extension context invalidated/i.test(message)) {
+      extensionContextInvalidated = true;
+      pageObserver?.disconnect();
+      document.removeEventListener("click", openStopwatchOnQuestionNavigation, true);
+      return true;
+    }
+
+    console.error(operation, error);
+    return false;
+  }
 
   function sendStopwatchMessage(message) {
-    chrome.runtime.sendMessage(message, (response) => {
-      const error = chrome.runtime.lastError;
-      if (error) {
-        console.error(
-          "Unable to communicate with the question stopwatch.",
-          error
-        );
-      } else if (response?.success === false) {
-        console.error(
-          "The question stopwatch could not process the request.",
-          message.type
-        );
-      }
-    });
+    if (extensionContextInvalidated) {
+      return;
+    }
+
+    try {
+      chrome.runtime.sendMessage(message, (response) => {
+        const error = chrome.runtime.lastError;
+        if (error) {
+          handleExtensionApiError(
+            error,
+            "Unable to communicate with the question stopwatch."
+          );
+        } else if (response?.success === false) {
+          console.error(
+            "The question stopwatch could not process the request.",
+            message.type
+          );
+        }
+      });
+    } catch (error) {
+      handleExtensionApiError(
+        error,
+        "Unable to communicate with the question stopwatch."
+      );
+    }
   }
 
   function getQuestionStatusRecord(value) {
@@ -167,30 +194,43 @@
     }
   }
 
-  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (!message || message.type !== "openQuestionFromMistakeLog") {
-      return;
-    }
+  try {
+    chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+      try {
+        if (!message || message.type !== "openQuestionFromMistakeLog") {
+          return;
+        }
 
-    if (
-      sender.id !== chrome.runtime.id ||
-      typeof message.questionId !== "string"
-    ) {
-      sendResponse({ success: false });
-      return;
-    }
+        if (
+          sender.id !== chrome.runtime.id ||
+          typeof message.questionId !== "string"
+        ) {
+          sendResponse({ success: false });
+          return;
+        }
 
-    const questionButton = Array.from(
-      document.querySelectorAll("button.view-question-button[id]")
-    ).find((button) => button.id === message.questionId);
-    if (!questionButton) {
-      sendResponse({ success: false });
-      return;
-    }
+        const questionButton = Array.from(
+          document.querySelectorAll("button.view-question-button[id]")
+        ).find((button) => button.id === message.questionId);
+        if (!questionButton) {
+          sendResponse({ success: false });
+          return;
+        }
 
-    questionButton.click();
-    sendResponse({ success: true });
-  });
+        questionButton.click();
+        sendResponse({ success: true });
+      } catch (error) {
+        handleExtensionApiError(error, "Unable to handle the question log request.");
+        try {
+          sendResponse({ success: false });
+        } catch {
+          // The extension context can invalidate before a response is sent.
+        }
+      }
+    });
+  } catch (error) {
+    handleExtensionApiError(error, "Unable to register the question log listener.");
+  }
 
   function updateQuestionIdColor(colorClass, questionId = getQuestionIdElement()) {
     if (!questionId) {
@@ -216,19 +256,33 @@
   }
 
   function loadQuestionNavigationColors() {
-    chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
-      if (chrome.runtime.lastError) {
-        console.error(
-          "Unable to load question navigation statuses.",
-          chrome.runtime.lastError
-        );
-        return;
-      }
+    if (extensionContextInvalidated) {
+      return;
+    }
 
-      const statuses = result[statusesStorageKey];
-      updateQuestionNavigationColors(statuses);
-      updateCurrentQuestionIdColor(statuses);
-    });
+    try {
+      chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
+        if (extensionContextInvalidated) {
+          return;
+        }
+        if (chrome.runtime.lastError) {
+          handleExtensionApiError(
+            chrome.runtime.lastError,
+            "Unable to load question navigation statuses."
+          );
+          return;
+        }
+
+        const statuses = result[statusesStorageKey];
+        updateQuestionNavigationColors(statuses);
+        updateCurrentQuestionIdColor(statuses);
+      });
+    } catch (error) {
+      handleExtensionApiError(
+        error,
+        "Unable to load question navigation statuses."
+      );
+    }
   }
 
   function updateCurrentQuestionIdColor(statuses) {
@@ -249,55 +303,84 @@
   }
 
   function updateQuestionStatus(questionId, updateRecord) {
+    if (extensionContextInvalidated) {
+      return;
+    }
+
     questionStatusWriteQueue = questionStatusWriteQueue.then(
       () =>
         new Promise((resolve) => {
-          chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
-            if (chrome.runtime.lastError) {
-              console.error(
-                "Unable to read question statuses.",
-                chrome.runtime.lastError
-              );
-              resolve();
-              return;
-            }
+          if (extensionContextInvalidated) {
+            resolve();
+            return;
+          }
 
-            const storedStatuses = result[statusesStorageKey];
-            const statuses =
-              storedStatuses &&
-              typeof storedStatuses === "object" &&
-              !Array.isArray(storedStatuses)
-                ? storedStatuses
-                : {};
-            const record = getQuestionStatusRecord(statuses[questionId]);
-            updateRecord(record);
+          try {
+            chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
+              if (extensionContextInvalidated) {
+                resolve();
+                return;
+              }
+              if (chrome.runtime.lastError) {
+                handleExtensionApiError(
+                  chrome.runtime.lastError,
+                  "Unable to read question statuses."
+                );
+                resolve();
+                return;
+              }
 
-            if (record.review || record.outcome) {
-              statuses[questionId] = record;
-            } else {
-              delete statuses[questionId];
-            }
+              const storedStatuses = result[statusesStorageKey];
+              const statuses =
+                storedStatuses &&
+                typeof storedStatuses === "object" &&
+                !Array.isArray(storedStatuses)
+                  ? storedStatuses
+                  : {};
+              const record = getQuestionStatusRecord(statuses[questionId]);
+              updateRecord(record);
 
-            chrome.storage.local.set(
-              { [statusesStorageKey]: statuses },
-              () => {
-                if (chrome.runtime.lastError) {
-                  console.error(
-                    "Unable to save question status.",
-                    chrome.runtime.lastError
-                  );
-                  resolve();
-                  return;
-                }
+              if (record.review || record.outcome) {
+                statuses[questionId] = record;
+              } else {
+                delete statuses[questionId];
+              }
 
-                updateQuestionNavigationColors(statuses);
-                updateCurrentQuestionIdColor(statuses);
+              try {
+                chrome.storage.local.set(
+                  { [statusesStorageKey]: statuses },
+                  () => {
+                    if (extensionContextInvalidated) {
+                      resolve();
+                      return;
+                    }
+                    if (chrome.runtime.lastError) {
+                      handleExtensionApiError(
+                        chrome.runtime.lastError,
+                        "Unable to save question status."
+                      );
+                      resolve();
+                      return;
+                    }
+
+                    updateQuestionNavigationColors(statuses);
+                    updateCurrentQuestionIdColor(statuses);
+                    resolve();
+                  }
+                );
+              } catch (error) {
+                handleExtensionApiError(error, "Unable to save question status.");
                 resolve();
               }
-            );
-          });
+            });
+          } catch (error) {
+            handleExtensionApiError(error, "Unable to read question statuses.");
+            resolve();
+          }
         })
-    );
+    ).catch((error) => {
+      handleExtensionApiError(error, "Unable to update question status.");
+    });
   }
 
   function saveQuestionOutcome(questionId, outcome) {
@@ -817,29 +900,68 @@
     });
   }
 
+  function enableExcludeActiveQuestions() {
+    const checkbox = document.querySelector(
+      '.bluebook-questions-filter input[aria-label="Exclude Active Questions Toggle"]'
+    );
+    if (
+      !(checkbox instanceof HTMLInputElement) ||
+      checkbox.checked ||
+      checkbox.disabled
+    ) {
+      return;
+    }
+
+    checkbox.click();
+  }
+
+  function scheduleExcludeActiveQuestionsCheck() {
+    if (excludeActiveQuestionsCheckTimer !== null) {
+      return;
+    }
+
+    excludeActiveQuestionsCheckTimer = window.setTimeout(() => {
+      excludeActiveQuestionsCheckTimer = null;
+      enableExcludeActiveQuestions();
+    }, 500);
+  }
+
   addControls();
   addAnswerChoiceControls();
+  scheduleExcludeActiveQuestionsCheck();
   loadQuestionNavigationColors();
   startStopwatchForCurrentQuestion();
 
-  document.addEventListener("click", openStopwatchOnQuestionNavigation, true);
+  if (!extensionContextInvalidated) {
+    document.addEventListener("click", openStopwatchOnQuestionNavigation, true);
 
-  const observer = new MutationObserver(() => {
-    addControls();
-    addAnswerChoiceControls();
-    loadQuestionNavigationColors();
-    startStopwatchForCurrentQuestion();
-  });
-  observer.observe(document.body, {
-    childList: true,
-    subtree: true
-  });
+    pageObserver = new MutationObserver(() => {
+      if (extensionContextInvalidated) {
+        return;
+      }
+      addControls();
+      addAnswerChoiceControls();
+      scheduleExcludeActiveQuestionsCheck();
+      loadQuestionNavigationColors();
+      startStopwatchForCurrentQuestion();
+    });
+    pageObserver.observe(document.body, {
+      childList: true,
+      subtree: true
+    });
+  }
 
-  chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "local" && changes[statusesStorageKey]) {
-      const statuses = changes[statusesStorageKey].newValue || {};
-      updateQuestionNavigationColors(statuses);
-      updateCurrentQuestionIdColor(statuses);
+  if (!extensionContextInvalidated) {
+    try {
+      chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === "local" && changes[statusesStorageKey]) {
+          const statuses = changes[statusesStorageKey].newValue || {};
+          updateQuestionNavigationColors(statuses);
+          updateCurrentQuestionIdColor(statuses);
+        }
+      });
+    } catch (error) {
+      handleExtensionApiError(error, "Unable to register the question status listener.");
     }
-  });
+  }
 })();

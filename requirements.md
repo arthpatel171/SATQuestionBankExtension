@@ -63,6 +63,8 @@ mistakes for later review.
 - Make each question ID in the error log clickable; clicking it opens that
   question in the active Question Bank tab.
 - Show the user's error-log notes together in one place for review.
+- Allow a saved note to enter edit mode from its edit control or by
+  double-clicking the note text, with Save and Cancel actions.
 
 ## 5. Accuracy and search progress
 
@@ -116,6 +118,8 @@ mistakes for later review.
   the clipboard icon in the side panel.
 - A question ID in the error log opens its corresponding Question Bank
   question.
+- A saved error-log note can be edited using its edit control or by
+  double-clicking the note text, and the edit view offers Save and Cancel.
 - Domain accuracy and the answered count for the current search results update
   as answers are checked.
 - Desmos can be opened from both specified controls for Math questions, and

@@ -5,7 +5,10 @@ const mistakesLogStorageKey = "satMistakeLog";
 const panelTitleElement = document.querySelector("#panel-title");
 const stopwatchViewElement = document.querySelector("#stopwatch-view");
 const mistakesLogViewElement = document.querySelector("#mistakes-log-view");
-const mistakesLogToggleElement = document.querySelector("#mistakes-log-toggle");
+const viewSwitchElement = document.querySelector(".view-switch");
+const viewSwitchOptions = Array.from(
+  document.querySelectorAll(".view-switch-option")
+);
 const questionIdElement = document.querySelector("#question-id");
 const elapsedTimeElement = document.querySelector("#elapsed-time");
 const timerStatusElement = document.querySelector("#timer-status");
@@ -16,11 +19,15 @@ const errorNoteStatusElement = document.querySelector("#error-note-status");
 const mistakesLogBodyElement = document.querySelector("#mistakes-log-body");
 const mistakesLogEmptyElement = document.querySelector("#mistakes-log-empty");
 const mistakesLogStatusElement = document.querySelector("#mistakes-log-status");
+const mistakesLogCountElement = document.querySelector("#mistakes-log-count");
+const mistakesLogSearchElement = document.querySelector("#mistakes-log-search");
 let currentTimer = null;
 let timerRevision = 0;
 let displayedTimerStartedAt = null;
 let mistakesLogRevision = 0;
 let mistakesLogWriteQueue = Promise.resolve();
+let editingMistakeQuestionId = null;
+let currentMistakeEntries = [];
 
 function formatElapsedTime(milliseconds) {
   const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
@@ -63,12 +70,30 @@ function renderStopwatch() {
 
 function renderMistakesLog(entries) {
   mistakesLogBodyElement.replaceChildren();
-  const savedEntries = entries.slice().reverse();
+  currentMistakeEntries = entries.slice();
+  const query = mistakesLogSearchElement.value.trim().toLowerCase();
+  const allEntries = entries.slice().reverse();
+  const savedEntries = allEntries.filter((entry) =>
+    [entry.questionId, entry.domain, entry.notes]
+      .some((value) => String(value || "").toLowerCase().includes(query))
+  );
+  mistakesLogCountElement.textContent = query
+    ? `${savedEntries.length} of ${allEntries.length} ${allEntries.length === 1 ? "entry" : "entries"}`
+    : `${allEntries.length} ${allEntries.length === 1 ? "entry" : "entries"}`;
+  mistakesLogEmptyElement.textContent = allEntries.length
+    ? "No matching mistakes found."
+    : "No SAT mistakes saved yet.";
   mistakesLogEmptyElement.hidden = savedEntries.length > 0;
 
   savedEntries.forEach((entry) => {
-    const row = document.createElement("tr");
-    const questionCell = document.createElement("td");
+    const card = document.createElement("article");
+    card.className = "mistake-card";
+
+    const heading = document.createElement("div");
+    heading.className = "mistake-card-heading";
+    const details = document.createElement("div");
+    details.className = "mistake-card-details";
+
     const questionButton = document.createElement("button");
     questionButton.type = "button";
     questionButton.className = "log-question-link";
@@ -76,16 +101,136 @@ function renderMistakesLog(entries) {
     questionButton.addEventListener("click", () => {
       openQuestionFromMistakesLog(entry.questionId);
     });
-    questionCell.appendChild(questionButton);
-    row.appendChild(questionCell);
+    details.appendChild(questionButton);
 
-    [entry.domain, entry.notes].forEach((value) => {
-      const cell = document.createElement("td");
-      cell.textContent = value;
-      row.appendChild(cell);
-    });
-    mistakesLogBodyElement.appendChild(row);
+    const domainBadge = document.createElement("span");
+    domainBadge.className = "domain-badge";
+    domainBadge.textContent = entry.domain;
+    details.appendChild(domainBadge);
+    heading.appendChild(details);
+
+    let editor = null;
+    const actions = document.createElement("div");
+    actions.className = "log-row-actions";
+    const startEditing = () => {
+      editingMistakeQuestionId = entry.questionId;
+      renderMistakesLog(currentMistakeEntries);
+      mistakesLogBodyElement.querySelector(".log-note-editor")?.focus();
+    };
+    if (editingMistakeQuestionId === entry.questionId) {
+      editor = document.createElement("textarea");
+      editor.className = "log-note-editor";
+      editor.setAttribute("aria-label", `Notes for question ${entry.questionId}`);
+      editor.value = entry.notes;
+      actions.classList.add("editing");
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.textContent = "Save";
+      saveButton.addEventListener("click", () => {
+        saveEditedMistakeNote(entry.questionId, editor.value);
+      });
+      actions.appendChild(saveButton);
+
+      const cancelButton = document.createElement("button");
+      cancelButton.type = "button";
+      cancelButton.textContent = "Cancel";
+      cancelButton.addEventListener("click", () => {
+        editingMistakeQuestionId = null;
+        renderMistakesLog(currentMistakeEntries);
+      });
+      actions.appendChild(cancelButton);
+    } else {
+      const editButton = document.createElement("button");
+      editButton.type = "button";
+      editButton.title = "Edit note";
+      editButton.setAttribute("aria-label", `Edit note for question ${entry.questionId}`);
+      editButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10L4 20Z"></path></svg>';
+      editButton.addEventListener("click", startEditing);
+      actions.appendChild(editButton);
+
+      const deleteButton = document.createElement("button");
+      deleteButton.type = "button";
+      deleteButton.className = "delete-log-entry";
+      deleteButton.title = "Delete note";
+      deleteButton.setAttribute("aria-label", `Delete note for question ${entry.questionId}`);
+      deleteButton.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 14h12l1-14M9 7V4h6v3"></path></svg>';
+      deleteButton.addEventListener("click", () => {
+        const confirmed = window.confirm(
+          `Delete the error log entry for question ${entry.questionId}?`
+        );
+        if (!confirmed) {
+          return;
+        }
+
+        updateMistakesLog((savedEntries) =>
+          savedEntries.filter((savedEntry) => savedEntry?.questionId !== entry.questionId)
+        );
+      });
+      actions.appendChild(deleteButton);
+    }
+
+    heading.appendChild(actions);
+    card.appendChild(heading);
+
+    if (editor) {
+      card.appendChild(editor);
+      card.appendChild(actions);
+    } else {
+      const notes = document.createElement("p");
+      notes.className = "mistake-card-notes";
+      notes.textContent = entry.notes;
+      notes.addEventListener("dblclick", startEditing);
+      card.appendChild(notes);
+    }
+
+    mistakesLogBodyElement.appendChild(card);
   });
+}
+
+function updateMistakesLog(updateEntries, onSaved) {
+  mistakesLogWriteQueue = mistakesLogWriteQueue.then(
+    () =>
+      new Promise((resolve) => {
+        chrome.storage.local.get({ [mistakesLogStorageKey]: [] }, (result) => {
+          if (chrome.runtime.lastError || !Array.isArray(result[mistakesLogStorageKey])) {
+            console.error("Unable to read the SAT mistakes log.", chrome.runtime.lastError);
+            mistakesLogStatusElement.textContent = "Unable to update the SAT mistakes log.";
+            resolve();
+            return;
+          }
+
+          const entries = updateEntries(result[mistakesLogStorageKey]);
+          chrome.storage.local.set({ [mistakesLogStorageKey]: entries }, () => {
+            if (chrome.runtime.lastError) {
+              console.error("Unable to update the SAT mistakes log.", chrome.runtime.lastError);
+              mistakesLogStatusElement.textContent = "Unable to update the SAT mistakes log.";
+            } else {
+              mistakesLogRevision += 1;
+              mistakesLogStatusElement.textContent = "";
+              onSaved?.(entries);
+              renderMistakesLog(entries);
+            }
+            resolve();
+          });
+        });
+      })
+  );
+}
+
+function saveEditedMistakeNote(questionId, notes) {
+  if (!notes.trim()) {
+    mistakesLogStatusElement.textContent = "Enter notes before saving.";
+    return;
+  }
+
+  updateMistakesLog(
+    (entries) => entries.map((entry) =>
+      entry?.questionId === questionId ? { ...entry, notes } : entry
+    ),
+    () => {
+      editingMistakeQuestionId = null;
+    }
+  );
 }
 
 function openQuestionFromMistakesLog(questionId) {
@@ -145,11 +290,12 @@ function showMistakesLog(showLog) {
   panelTitleElement.textContent = showLog
     ? "SAT mistakes log"
     : "Question stopwatch";
-  mistakesLogToggleElement.setAttribute("aria-expanded", String(showLog));
-  mistakesLogToggleElement.setAttribute(
-    "aria-label",
-    showLog ? "Return to stopwatch" : "Open SAT mistakes log"
-  );
+  viewSwitchElement.classList.toggle("show-mistakes", showLog);
+  viewSwitchOptions.forEach((option) => {
+    const isActive = option.dataset.view === (showLog ? "mistakes" : "stopwatch");
+    option.classList.toggle("active", isActive);
+    option.setAttribute("aria-pressed", String(isActive));
+  });
   if (showLog) {
     loadMistakesLog();
   }
@@ -219,7 +365,25 @@ function saveErrorNote() {
               return;
             }
 
-            const entries = [...existingEntries, entry];
+            const seenQuestionIds = new Set();
+            const entries = existingEntries
+              .slice()
+              .reverse()
+              .filter((existingEntry) => {
+                if (typeof existingEntry?.questionId !== "string") {
+                  return true;
+                }
+
+                if (seenQuestionIds.has(existingEntry.questionId)) {
+                  return false;
+                }
+
+                seenQuestionIds.add(existingEntry.questionId);
+                return true;
+              })
+              .reverse()
+              .filter((existingEntry) => existingEntry?.questionId !== entry.questionId);
+            entries.push(entry);
             chrome.storage.local.set(
               { [mistakesLogStorageKey]: entries },
               () => {
@@ -299,8 +463,13 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   }
 });
 
-mistakesLogToggleElement.addEventListener("click", () => {
-  showMistakesLog(mistakesLogViewElement.hidden);
+viewSwitchOptions.forEach((option) => {
+  option.addEventListener("click", () => {
+    showMistakesLog(option.dataset.view === "mistakes");
+  });
+});
+mistakesLogSearchElement.addEventListener("input", () => {
+  renderMistakesLog(currentMistakeEntries);
 });
 saveErrorNoteButton.addEventListener("click", saveErrorNote);
 
