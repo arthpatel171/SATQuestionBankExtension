@@ -19,17 +19,21 @@
   ];
   const statusesStorageKey = "questionStatuses";
   const mistakesLogStorageKey = "satMistakeLog";
+  const answeredBySearchStorageKey = "answeredQuestionsBySearch";
   const stopwatchStorageKey = "questionStopwatch";
   // Characters available for a positive SAT answer; a minus sign is extra.
   const maxAnswerEntryLength = 5;
   let questionStatusWriteQueue = Promise.resolve();
   let cachedQuestionStatuses = null;
+  let cachedAnsweredBySearch = null;
   let questionStatusesLoading = false;
   let activeStopwatchQuestionId = null;
   let activeStopwatchMetadata = { section: null, domain: null };
   let extensionContextInvalidated = false;
   let pageObserver = null;
   let preparedResultsTable = null;
+  let questionPopupOpen = false;
+  let sidePanelCloseTimer = null;
 
   function handleExtensionApiError(error, operation) {
     const message = String(error?.message || error || "");
@@ -127,7 +131,7 @@
 
       if (
         !window.confirm(
-          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry.`
+          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry, and its place in the answered count.`
         )
       ) {
         return;
@@ -288,6 +292,70 @@
     }
   }
 
+  // The page always contains an export modal, so look for the question itself.
+  function isQuestionPopupOpen() {
+    return getQuestionId() !== null;
+  }
+
+  function cancelSidePanelClose() {
+    window.clearTimeout(sidePanelCloseTimer);
+    sidePanelCloseTimer = null;
+  }
+
+  function closeQuestionSidePanel() {
+    cancelSidePanelClose();
+    questionPopupOpen = false;
+    sendStopwatchMessage({ type: "closeQuestionSidePanel" });
+  }
+
+  function scrollToSearchCriteria() {
+    document
+      .querySelector(".search-criteria")
+      ?.scrollIntoView({ block: "start" });
+  }
+
+  // Closing the panel widens the page, and the site scrolls to the top whenever
+  // the width changes. Browsers send scroll events before drawing the frame, so
+  // correcting the position in the event keeps the top from being shown.
+  function returnToSearchCriteria() {
+    const userInputEvents = ["wheel", "touchstart", "pointerdown", "keydown"];
+    const listeners = new AbortController();
+    const stop = () => listeners.abort();
+    const options = { signal: listeners.signal, passive: true };
+
+    window.addEventListener(
+      "scroll",
+      () => {
+        if (window.scrollY === 0 && !isQuestionPopupOpen()) {
+          scrollToSearchCriteria();
+        }
+      },
+      options
+    );
+    // Never fight the user's own scrolling.
+    userInputEvents.forEach((eventName) => {
+      window.addEventListener(eventName, stop, options);
+    });
+    window.setTimeout(stop, 1500);
+    scrollToSearchCriteria();
+  }
+
+  // Closes the panel only after a question popup closes, so a panel opened from
+  // the toolbar icon stays open while no question has been opened.
+  function closeSidePanelWithQuestionPopup() {
+    if (isQuestionPopupOpen()) {
+      cancelSidePanelClose();
+      questionPopupOpen = true;
+      return;
+    }
+
+    if (questionPopupOpen && sidePanelCloseTimer === null) {
+      // The site may briefly replace the popup when changing questions.
+      sidePanelCloseTimer = window.setTimeout(closeQuestionSidePanel, 200);
+      returnToSearchCriteria();
+    }
+  }
+
   function openStopwatchOnQuestionNavigation(event) {
     if (!(event.target instanceof Element)) {
       return;
@@ -304,6 +372,9 @@
       (button.textContent.trim() === "Back" ||
         button.textContent.trim() === "Next");
     if (isQuestionId || isQuestionNavigation) {
+      // Do not let the previous popup's pending close hide the reopened panel.
+      cancelSidePanelClose();
+      questionPopupOpen = isQuestionPopupOpen();
       sendStopwatchMessage({ type: "openQuestionStopwatch" });
     }
   }
@@ -369,7 +440,67 @@
       });
   }
 
+  // The site's assessment, section, and domains identify a search.
+  function getSearchKey() {
+    return Array.from(document.querySelectorAll(".search-criteria p"))
+      .map((criterion) => criterion.textContent.replace(/\s+/g, " ").trim())
+      .sort()
+      .join(" | ");
+  }
+
+  function updateAnsweredCount() {
+    const header = getQuestionIdElement()?.closest(".cb-dialog-header");
+    const searchKey = getSearchKey();
+    if (!header || !searchKey || !cachedAnsweredBySearch) {
+      return;
+    }
+
+    let badge = header.querySelector(".question-bank-answered-count");
+    if (!badge) {
+      badge = document.createElement("span");
+      badge.className = "question-bank-answered-count";
+      badge.title = "Questions answered in this search";
+      badge.setAttribute("role", "status");
+      getQuestionIdElement().insertAdjacentElement("afterend", badge);
+    }
+
+    const count = cachedAnsweredBySearch[searchKey]?.length || 0;
+    const text = `${count} answered`;
+    // Rewriting the same text would trigger the page observer again.
+    if (badge.textContent !== text) {
+      badge.textContent = text;
+    }
+  }
+
+  function recordAnsweredQuestion(questionId) {
+    const searchKey = getSearchKey();
+    if (!searchKey || extensionContextInvalidated) {
+      return;
+    }
+
+    questionStatusWriteQueue = questionStatusWriteQueue
+      .then(async () => {
+        const result = await chrome.storage.local.get({
+          [answeredBySearchStorageKey]: {}
+        });
+        const answeredBySearch = result[answeredBySearchStorageKey];
+        const answered = answeredBySearch[searchKey] || [];
+        if (answered.includes(questionId)) {
+          return;
+        }
+
+        answeredBySearch[searchKey] = [...answered, questionId];
+        await chrome.storage.local.set({
+          [answeredBySearchStorageKey]: answeredBySearch
+        });
+      })
+      .catch((error) => {
+        handleExtensionApiError(error, "Unable to save the answered count.");
+      });
+  }
+
   function renderQuestionStatuses(statuses) {
+    updateAnsweredCount();
     updateQuestionNavigationColors(statuses);
     updateCurrentQuestionIdColor(statuses);
   }
@@ -386,7 +517,11 @@
 
     questionStatusesLoading = true;
     try {
-      chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
+      const defaults = {
+        [statusesStorageKey]: {},
+        [answeredBySearchStorageKey]: {}
+      };
+      chrome.storage.local.get(defaults, (result) => {
         questionStatusesLoading = false;
         if (extensionContextInvalidated) {
           return;
@@ -401,6 +536,7 @@
 
         // A change event during the load is newer than this result.
         cachedQuestionStatuses ??= result[statusesStorageKey] || {};
+        cachedAnsweredBySearch ??= result[answeredBySearchStorageKey] || {};
         renderQuestionStatuses(cachedQuestionStatuses);
       });
     } catch (error) {
@@ -521,7 +657,11 @@
 
           try {
             chrome.storage.local.get(
-              { [statusesStorageKey]: {}, [mistakesLogStorageKey]: [] },
+              {
+                [statusesStorageKey]: {},
+                [mistakesLogStorageKey]: [],
+                [answeredBySearchStorageKey]: {}
+              },
               (result) => {
                 if (chrome.runtime.lastError) {
                   reject(chrome.runtime.lastError);
@@ -538,7 +678,17 @@
                 delete statuses[questionId];
 
                 const storedMistakes = result[mistakesLogStorageKey];
-                const changes = { [statusesStorageKey]: statuses };
+                const changes = {
+                  [statusesStorageKey]: statuses,
+                  [answeredBySearchStorageKey]: Object.fromEntries(
+                    Object.entries(result[answeredBySearchStorageKey]).map(
+                      ([searchKey, answered]) => [
+                        searchKey,
+                        answered.filter((id) => id !== questionId)
+                      ]
+                    )
+                  )
+                };
                 if (Array.isArray(storedMistakes)) {
                   changes[mistakesLogStorageKey] = storedMistakes.filter(
                     (entry) => entry?.questionId !== questionId
@@ -579,6 +729,7 @@
     updateQuestionStatus(questionId, (record) => {
       record.outcome = outcome;
     });
+    recordAnsweredQuestion(questionId);
   }
 
   function toggleQuestionReview(questionId) {
@@ -1039,6 +1190,14 @@
     }
   }
 
+  function celebrateCorrectAnswer(button) {
+    const bounds = button.getBoundingClientRect();
+    launchConfetti(
+      bounds.left + bounds.width / 2,
+      bounds.top + bounds.height / 2
+    );
+  }
+
   async function checkSelectedAnswer(list, button) {
     const selectedOption = getAnswerOptions(list).find(
       (option) => option.getAttribute("aria-checked") === "true"
@@ -1144,6 +1303,9 @@
     }
     showAnswerManualOverrides(list);
     updateAnswerCheckButton(list);
+    if (isCorrect) {
+      celebrateCorrectAnswer(button);
+    }
   }
 
   function ensureAnswerCheckButton(list) {
@@ -1472,6 +1634,9 @@
     }
     setManualAnswerOverridesVisible(manualOverrides, true);
     button.disabled = !input.value.trim();
+    if (isCorrect) {
+      celebrateCorrectAnswer(button);
+    }
   }
 
   function addFreeResponseControls() {
@@ -1655,9 +1820,7 @@
     }
 
     preparedResultsTable = resultsTable;
-    document
-      .querySelector(".search-criteria")
-      ?.scrollIntoView({ block: "start" });
+    scrollToSearchCriteria();
 
     for (let attempt = 0; attempt < 5; attempt += 1) {
       // Let the site finish processing the loaded results or the last click.
@@ -1696,9 +1859,15 @@
   prepareSearchResults();
   refreshQuestionStatusColors();
   startStopwatchForCurrentQuestion();
+  closeSidePanelWithQuestionPopup();
 
   if (!extensionContextInvalidated) {
     document.addEventListener("click", openStopwatchOnQuestionNavigation, true);
+    window.addEventListener("pagehide", () => {
+      if (questionPopupOpen) {
+        closeQuestionSidePanel();
+      }
+    });
 
     pageObserver = new MutationObserver(() => {
       if (extensionContextInvalidated) {
@@ -1711,6 +1880,7 @@
       prepareSearchResults();
       refreshQuestionStatusColors();
       startStopwatchForCurrentQuestion();
+      closeSidePanelWithQuestionPopup();
     });
     pageObserver.observe(document.body, {
       childList: true,
@@ -1721,6 +1891,11 @@
   if (!extensionContextInvalidated) {
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
+        if (areaName === "local" && changes[answeredBySearchStorageKey]) {
+          cachedAnsweredBySearch =
+            changes[answeredBySearchStorageKey].newValue || {};
+          updateAnsweredCount();
+        }
         if (areaName === "local" && changes[statusesStorageKey]) {
           cachedQuestionStatuses = changes[statusesStorageKey].newValue || {};
           renderQuestionStatuses(cachedQuestionStatuses);

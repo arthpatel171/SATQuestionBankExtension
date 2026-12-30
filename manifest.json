@@ -18,15 +18,15 @@
     "service_worker": "service-worker.js"
   },
   "action": {
-    "default_title": "Question statuses",
+    "default_title": "Open side panel",
     "default_icon": {
       "16": "icons/extension-logo-16.png",
       "32": "icons/extension-logo-32.png"
-    },
-    "default_popup": "popup.html"
+    }
   },
-  "side_panel": {
-    "default_path": "stopwatch.html"
+  "options_ui": {
+    "page": "popup.html",
+    "open_in_tab": false
   },
   "content_scripts": [
     {
@@ -34,6 +34,7 @@
         "https://satsuiteeducatorquestionbank.collegeboard.org/*"
       ],
       "js": [
+        "confetti.js",
         "content.js"
       ],
       "css": [

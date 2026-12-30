@@ -34,6 +34,20 @@
   margin-left: auto !important;
 }
 
+/* Auto margins here and on the close button center the count between them. */
+.question-bank-answered-count {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: #324dc7;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
 .question-bank-reset {
   display: inline-flex;
   flex: 0 0 auto;

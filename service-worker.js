@@ -9,6 +9,23 @@ function enqueueStopwatchUpdate(update) {
   return updatePromise;
 }
 
+// Enabling the panel for one tab makes Chrome hide it on every other tab.
+// Do not await setOptions: open() must run while the user gesture is active.
+function openSidePanel(tabId) {
+  const enabled = chrome.sidePanel.setOptions({
+    tabId,
+    path: "stopwatch.html",
+    enabled: true
+  });
+  return Promise.all([enabled, chrome.sidePanel.open({ tabId })]);
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  openSidePanel(tab.id).catch((error) => {
+    console.error("Unable to open the side panel from the toolbar icon.", error);
+  });
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!message || typeof message.type !== "string") {
     return;
@@ -22,11 +39,29 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       return;
     }
 
-    chrome.sidePanel
-      .open({ tabId })
+    openSidePanel(tabId)
       .then(() => sendResponse({ success: true }))
       .catch((error) => {
         console.error("Unable to open the question stopwatch side panel.", error);
+        sendResponse({ success: false });
+      });
+    return true;
+  }
+
+  if (message.type === "closeQuestionSidePanel") {
+    const tabId = sender.tab?.id;
+    if (typeof tabId !== "number") {
+      console.error("Unable to close the side panel without a source tab.");
+      sendResponse({ success: false });
+      return;
+    }
+
+    // Disabling the panel closes it; opening it enables it again.
+    chrome.sidePanel
+      .setOptions({ tabId, enabled: false })
+      .then(() => sendResponse({ success: true }))
+      .catch((error) => {
+        console.error("Unable to close the side panel.", error);
         sendResponse({ success: false });
       });
     return true;

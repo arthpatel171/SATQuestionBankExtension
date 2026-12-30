@@ -8,8 +8,12 @@ button on the SAT Suite Educator Question Bank:
 
 Checking an answer automatically marks its question ID green when correct or
 red when incorrect. Marking a question for review makes its ID yellow; clearing
-the review mark restores its saved answer outcome color. Open the extension
-popup to see saved question statuses.
+the review mark restores its saved answer outcome color. To see saved question
+statuses, right-click the extension icon and choose **Options**.
+
+The top of the question popup shows how many different questions you have
+answered in the current search. Each combination of assessment, section, and
+domains keeps its own saved count.
 
 Answer choices appear as lettered cards. Click a card to select it, or click the
 crossed-letter control beside it to eliminate it; eliminated choices can be
@@ -26,6 +30,9 @@ note to hide the textbox and add it to the SAT
 mistakes log, opened with the clipboard icon in the panel's top-right corner.
 The log lists the question ID, domain, and notes; clicking an ID opens that
 question in the active Question Bank tab.
+
+The side panel closes when the question popup closes and is hidden on other tabs.
+Click the extension icon to open the panel on any tab without a question.
 
 ## Install locally
 

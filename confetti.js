@@ -1,7 +1,11 @@
 "use strict";
 
+// Shared by the side panel and the Question Bank content script.
 const launchConfetti = (() => {
-  const canvas = document.querySelector("#confetti-canvas");
+  const canvas = document.createElement("canvas");
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.style.cssText =
+    "position:fixed;inset:0;z-index:2147483647;width:100%;height:100%;pointer-events:none";
   const context = canvas.getContext("2d");
   const colors = [
     "#2563eb",
@@ -92,11 +96,11 @@ const launchConfetti = (() => {
       window.requestAnimationFrame(animate);
     } else {
       previousTime = null;
+      canvas.remove();
     }
   }
 
   window.addEventListener("resize", resizeCanvas);
-  resizeCanvas();
 
   return (x, y) => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -106,6 +110,9 @@ const launchConfetti = (() => {
     const isIdle = particles.length === 0;
     particles.push(...Array.from({ length: 34 }, () => createParticle(x, y)));
     if (isIdle) {
+      resizeCanvas();
+      // Outside the body, so page observers do not react to the animation.
+      document.documentElement.appendChild(canvas);
       window.requestAnimationFrame(animate);
     }
   };
