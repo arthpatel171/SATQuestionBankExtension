@@ -2,6 +2,7 @@
 
 const stopwatchStorageKey = "questionStopwatch";
 const mistakesLogStorageKey = "satMistakeLog";
+const savedNoteStorageKey = "savedErrorNoteKey";
 const panelTitleElement = document.querySelector("#panel-title");
 const stopwatchViewElement = document.querySelector("#stopwatch-view");
 const mistakesLogViewElement = document.querySelector("#mistakes-log-view");
@@ -30,6 +31,7 @@ const desmosDomains = new Set([
   "Geometry and Trigonometry"
 ]);
 let currentTimer = null;
+let savedErrorNoteKey = null;
 let timerRevision = 0;
 let displayedTimerStartedAt = null;
 let mistakesLogRevision = 0;
@@ -53,7 +55,7 @@ function renderStopwatch() {
   if (!currentTimer) {
     displayedTimerStartedAt = null;
     errorNotesElement.value = "";
-    errorNotesSectionElement.hidden = true;
+    updateErrorNotesVisibility();
     questionIdElement.textContent = "Waiting for a question";
     elapsedTimeElement.textContent = "00:00:00";
     desmosElapsedTimeElement.textContent = "00:00:00";
@@ -68,8 +70,10 @@ function renderStopwatch() {
     errorNoteStatusElement.textContent = "";
   }
 
-  errorNotesSectionElement.hidden =
-    currentTimer.answerOutcome !== "incorrect";
+  if (currentTimer.answerOutcome !== "incorrect") {
+    savedErrorNoteKey = null;
+  }
+  updateErrorNotesVisibility();
   const isRunning = currentTimer.stoppedAt === null;
   const endTime = isRunning ? Date.now() : currentTimer.stoppedAt;
   questionIdElement.textContent = `Question ID: ${currentTimer.questionId}`;
@@ -343,7 +347,51 @@ function showView(viewName) {
   }
 }
 
-function saveErrorNote() {
+// Identifies one wrong answer, so another wrong attempt shows the notes again.
+function getErrorNoteKey(timer) {
+  return JSON.stringify([timer.questionId, timer.startedAt, timer.answer]);
+}
+
+function updateErrorNotesVisibility() {
+  if (errorNotesSectionElement.classList.contains("is-saving")) {
+    return;
+  }
+
+  errorNotesSectionElement.hidden =
+    currentTimer?.answerOutcome !== "incorrect" ||
+    getErrorNoteKey(currentTimer) === savedErrorNoteKey;
+}
+
+function dismissErrorNote(noteKey, event) {
+  savedErrorNoteKey = noteKey;
+  errorNoteStatusElement.textContent = "";
+
+  // Keyboard clicks have no pointer position, so use the button's center.
+  const bounds = saveErrorNoteButton.getBoundingClientRect();
+  const fromKeyboard = event.detail === 0;
+  launchConfetti(
+    fromKeyboard ? bounds.left + bounds.width / 2 : event.clientX,
+    fromKeyboard ? bounds.top + bounds.height / 2 : event.clientY
+  );
+
+  errorNotesSectionElement.classList.add("is-saving");
+  window.setTimeout(() => {
+    errorNotesSectionElement.classList.remove("is-saving");
+    updateErrorNotesVisibility();
+  }, 220);
+}
+
+function restoreErrorNote(noteKey) {
+  if (savedErrorNoteKey === noteKey) {
+    savedErrorNoteKey = null;
+  }
+  if (currentTimer && getErrorNoteKey(currentTimer) === noteKey) {
+    errorNoteStatusElement.textContent = "Unable to save the note.";
+    updateErrorNotesVisibility();
+  }
+}
+
+function saveErrorNote(event) {
   if (!currentTimer || currentTimer.answerOutcome !== "incorrect") {
     return;
   }
@@ -363,7 +411,7 @@ function saveErrorNote() {
     return;
   }
 
-  const timerAtSave = currentTimer;
+  const noteKey = getErrorNoteKey(currentTimer);
   const entry = {
     questionId: currentTimer.questionId,
     domain: currentTimer.domain,
@@ -373,7 +421,7 @@ function saveErrorNote() {
     createdAt: Date.now()
   };
   saveErrorNoteButton.disabled = true;
-  errorNoteStatusElement.textContent = "Saving...";
+  dismissErrorNote(noteKey, event);
 
   mistakesLogWriteQueue = mistakesLogWriteQueue.then(
     () =>
@@ -386,10 +434,7 @@ function saveErrorNote() {
                 "Unable to read the SAT mistakes log.",
                 chrome.runtime.lastError
               );
-              if (currentTimer === timerAtSave) {
-                errorNoteStatusElement.textContent =
-                  "Unable to save the note.";
-              }
+              restoreErrorNote(noteKey);
               saveErrorNoteButton.disabled = false;
               resolve();
               return;
@@ -398,10 +443,7 @@ function saveErrorNote() {
             const existingEntries = result[mistakesLogStorageKey];
             if (!Array.isArray(existingEntries)) {
               console.error("The saved SAT mistakes log has an invalid format.");
-              if (currentTimer === timerAtSave) {
-                errorNoteStatusElement.textContent =
-                  "Unable to save the note.";
-              }
+              restoreErrorNote(noteKey);
               saveErrorNoteButton.disabled = false;
               resolve();
               return;
@@ -434,10 +476,7 @@ function saveErrorNote() {
                     "Unable to save the SAT mistake note.",
                     chrome.runtime.lastError
                   );
-                  if (currentTimer === timerAtSave) {
-                    errorNoteStatusElement.textContent =
-                      "Unable to save the note.";
-                  }
+                  restoreErrorNote(noteKey);
                   saveErrorNoteButton.disabled = false;
                   resolve();
                   return;
@@ -446,13 +485,20 @@ function saveErrorNote() {
                 mistakesLogRevision += 1;
                 mistakesLogStatusElement.textContent = "";
                 renderMistakesLog(entries);
-                if (currentTimer === timerAtSave) {
-                  if (errorNotesElement.value === notes) {
-                    errorNotesElement.value = "";
-                  }
-                  errorNoteStatusElement.textContent =
-                    "Saved to the SAT mistakes log.";
+                if (errorNotesElement.value === notes) {
+                  errorNotesElement.value = "";
                 }
+                chrome.storage.session.set(
+                  { [savedNoteStorageKey]: noteKey },
+                  () => {
+                    if (chrome.runtime.lastError) {
+                      console.error(
+                        "Unable to remember the saved note.",
+                        chrome.runtime.lastError
+                      );
+                    }
+                  }
+                );
                 saveErrorNoteButton.disabled = false;
                 resolve();
               }
@@ -465,7 +511,8 @@ function saveErrorNote() {
 
 function loadStopwatch() {
   const loadRevision = timerRevision;
-  chrome.storage.session.get(stopwatchStorageKey, (result) => {
+  const storageKeys = [stopwatchStorageKey, savedNoteStorageKey];
+  chrome.storage.session.get(storageKeys, (result) => {
     if (timerRevision !== loadRevision) {
       return;
     }
@@ -480,6 +527,7 @@ function loadStopwatch() {
     }
 
     currentTimer = result[stopwatchStorageKey] || null;
+    savedErrorNoteKey = result[savedNoteStorageKey] || null;
     renderStopwatch();
   });
 }

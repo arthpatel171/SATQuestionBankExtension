@@ -1,408 +1,328 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Question stopwatch</title>
-  <style>
-    :root {
-      --primary: #2541d8;
-      --primary-hover: #1d34b0;
-      --primary-soft: #eef2ff;
-      --bg: #ffffff;
-      --surface: #f8fafc;
-      --border: #e2e8f0;
-      --text: #0f172a;
-      --muted: #64748b;
-      --danger: #dc2626;
-      --danger-soft: #fef2f2;
-      --radius: 12px;
-    }
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UI Design Prototype — Save Button Interaction</title>
+    <!-- Tailwind CSS for clean, responsive layout and utility styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Inter font for crisp, modern UI typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <style>
+        /* Apply Inter font globally */
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            /* Prevent accidental scrolling during rapid testing */
+            overflow: hidden;
+        }
 
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
-    }
+        /* Subtle dot-grid background for a UI prototyping canvas feel */
+        .proto-bg {
+            background-color: #f8fafc;
+            background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
 
-    html, body {
-      height: 100%;
-      background: var(--bg);
-      color: var(--text);
-      overflow: hidden;
-    }
+        /* Smooth Save button transitions for hover, active press, and disappearing */
+        #saveBtn {
+            background-color: #2563eb;
+            color: #ffffff;
+            transition:
+                background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+                transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                opacity 220ms cubic-bezier(0.22, 1, 0.36, 1),
+                box-shadow 180ms cubic-bezier(0.22, 1, 0.36, 1);
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22), 0 1px 2px rgba(37, 99, 235, 0.14);
+        }
 
-    .app {
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-      padding: 14px 12px 0;
-    }
+        #saveBtn:hover {
+            background-color: #1d4ed8;
+            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.28), 0 2px 4px rgba(37, 99, 235, 0.16);
+            transform: translateY(-1px);
+        }
 
-    /* Normal Header (Hidden in Desmos mode) */
-    .header h1 {
-      font-size: 1.15rem;
-      font-weight: 700;
-      margin-bottom: 12px;
-      letter-spacing: -0.01em;
-    }
+        #saveBtn:active {
+            background-color: #1e40af;
+            transform: translateY(0px) scale(0.97);
+            box-shadow: 0 2px 6px rgba(37, 99, 235, 0.2);
+        }
 
-    /* Segmented Pill Navigation */
-    .tabs {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      background: #f1f5f9;
-      padding: 3px;
-      border-radius: 999px;
-      margin-bottom: 12px;
-      border: 1px solid #e2e8f0;
-      flex-shrink: 0;
-    }
+        /* Disappearing state triggered on click */
+        #saveBtn.is-hidden {
+            opacity: 0;
+            transform: scale(0.88);
+            pointer-events: none;
+        }
 
-    .tab-btn {
-      border: none;
-      background: transparent;
-      color: var(--muted);
-      font-size: 0.78rem;
-      font-weight: 600;
-      padding: 7px 6px;
-      border-radius: 999px;
-      cursor: pointer;
-      white-space: nowrap;
-      transition: background 0.15s, color 0.15s, box-shadow 0.15s;
-    }
+        /* Reset button smooth fade-in */
+        #resetBtn {
+            transition: opacity 320ms ease, transform 320ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms ease;
+        }
 
-    .tab-btn.active {
-      background: #fff;
-      color: var(--primary);
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
-    }
+        #resetBtn.is-hidden {
+            opacity: 0;
+            transform: translateY(6px);
+            pointer-events: none;
+        }
 
-    /* Views */
-    .view {
-      flex: 1;
-      display: none;
-      flex-direction: column;
-      min-height: 0;
-    }
-
-    .view.active {
-      display: flex;
-    }
-
-    /* Stopwatch Card */
-    .stopwatch-card {
-      background: var(--bg);
-      border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 22px 16px;
-      text-align: center;
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
-    }
-
-    .question-id {
-      font-size: 0.82rem;
-      color: var(--muted);
-      margin-bottom: 8px;
-    }
-
-    .timer-display {
-      font-size: 2.6rem;
-      font-weight: 700;
-      color: var(--primary);
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0.02em;
-      line-height: 1.1;
-      margin-bottom: 10px;
-    }
-
-    .status-pill {
-      display: inline-block;
-      font-size: 0.76rem;
-      font-weight: 500;
-      color: var(--muted);
-      background: #f1f5f9;
-      padding: 3px 10px;
-      border-radius: 999px;
-    }
-
-    /* Mistakes Log Compact Card List */
-    .toolbar {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      margin-bottom: 10px;
-    }
-
-    .count-pill {
-      display: inline-block;
-      font-size: 0.72rem;
-      font-weight: 600;
-      color: var(--primary);
-      background: var(--primary-soft);
-      padding: 3px 9px;
-      border-radius: 999px;
-    }
-
-    .search-input {
-      width: 100%;
-      padding: 8px 11px;
-      border: 1px solid var(--border);
-      border-radius: 8px;
-      font-size: 0.82rem;
-      outline: none;
-    }
-
-    .search-input:focus {
-      border-color: var(--primary);
-      box-shadow: 0 0 0 3px rgba(37, 65, 216, 0.1);
-    }
-
-    .log-list {
-      flex: 1;
-      overflow-y: auto;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      padding-bottom: 16px;
-    }
-
-    .log-card {
-      background: #fff;
-      border: 1px solid var(--border);
-      border-radius: 10px;
-      padding: 10px 11px;
-    }
-
-    .card-top {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 6px;
-    }
-
-    .id-link {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 0.82rem;
-      font-weight: 700;
-      color: var(--primary);
-      text-decoration: none;
-    }
-
-    .domain-badge {
-      font-size: 0.7rem;
-      color: #334155;
-      background: #f1f5f9;
-      padding: 2px 7px;
-      border-radius: 6px;
-      margin-left: 6px;
-    }
-
-    .card-notes {
-      font-size: 0.8rem;
-      line-height: 1.4;
-      color: #334155;
-      word-break: break-word;
-    }
-
-    /* ========================================
-       DESMOS MODE: 10% Top / 80% Mid / 10% Bot
-       ======================================== */
-    .desmos-topbar {
-      display: none;
-      align-items: center;
-      justify-content: center;
-      gap: 10px;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      flex-shrink: 0;
-    }
-
-    .desmos-time {
-      font-size: 1.65rem;
-      font-weight: 700;
-      color: var(--primary);
-      font-variant-numeric: tabular-nums;
-      letter-spacing: 0.02em;
-    }
-
-    .desmos-frame-wrap {
-      width: 100%;
-      height: 100%;
-      display: flex;
-    }
-
-    .desmos-frame {
-      width: 100%;
-      height: 100%;
-      border: none;
-      display: block;
-    }
-
-    /* Active Desmos Layout Overrides */
-    body.desmos-mode .app {
-      padding: 0;
-    }
-
-    body.desmos-mode .header {
-      display: none;
-    }
-
-    body.desmos-mode .desmos-topbar {
-      display: flex;
-      height: 10vh; /* Top 10% */
-    }
-
-    body.desmos-mode #desmosView.active {
-      height: 80vh; /* Middle 80% */
-      flex: none;
-    }
-
-    body.desmos-mode .tabs {
-      order: 3; /* Move pills to the bottom */
-      height: 10vh; /* Bottom 10% */
-      margin: 0;
-      border-radius: 0;
-      border: none;
-      border-top: 1px solid var(--border);
-      background: #f8fafc;
-      padding: 0 10px;
-      align-items: center;
-      gap: 6px;
-    }
-
-    body.desmos-mode .tab-btn {
-      padding: 8px 6px;
-    }
-  </style>
+        /* Full-viewport confetti canvas sits on top without blocking clicks */
+        #confettiCanvas {
+            position: fixed;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            z-index: 50;
+        }
+    </style>
 </head>
-<body>
+<body class="proto-bg min-h-screen w-full flex flex-col items-center justify-center relative select-none">
 
-  <div class="app">
-    <!-- Normal Header (Hidden in Desmos mode) -->
-    <header class="header">
-      <h1>Question stopwatch</h1>
-    </header>
+    <!-- Full-screen transparent canvas for crisp confetti particle rendering -->
+    <canvas id="confettiCanvas" aria-hidden="true"></canvas>
 
-    <!-- Compact 10% Stopwatch Bar (Shown only in Desmos mode) -->
-    <div class="desmos-topbar" aria-label="Stopwatch time">
-      <span class="desmos-time" id="desmosTime">00:02:21</span>
-    </div>
+    <!-- Main centered interaction stage -->
+    <main class="flex flex-col items-center justify-center gap-6 px-4 text-center z-10">
+        <!-- Interactive container holding Save button and Reset link in the same focal area -->
+        <div class="relative flex items-center justify-center min-h-[56px] min-w-[160px]">
+            <!-- Primary Save Button (#2563eb with white text) -->
+            <button
+                id="saveBtn"
+                type="button"
+                class="px-8 py-3.5 rounded-xl text-base font-medium tracking-tight cursor-pointer focus:outline-none focus-visible:ring-4 focus-visible:ring-blue-500/30"
+                aria-label="Save changes"
+            >
+                Save
+            </button>
 
-    <!-- Segmented Pills (Top normally, Bottom 10% in Desmos mode) -->
-    <nav class="tabs" aria-label="View switcher">
-      <button class="tab-btn active" data-tab="stopwatchView">Stopwatch</button>
-      <button class="tab-btn" data-tab="logView">Mistakes log</button>
-      <button class="tab-btn" data-tab="desmosView">Desmos</button>
-    </nav>
+            <!-- Minimalist Reset button shown after confetti animation finishes -->
+            <button
+                id="resetBtn"
+                type="button"
+                class="is-hidden absolute whitespace-nowrap px-4 py-2 rounded-lg text-sm font-medium text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/40"
+                aria-label="Reset Save button prototype"
+            >
+                ↺ Reset prototype
+            </button>
+        </div>
+    </main>
 
-    <!-- View 1: Stopwatch -->
-    <section id="stopwatchView" class="view active">
-      <div class="stopwatch-card">
-        <div class="question-id">Question ID: <span id="questionId">f224df07</span></div>
-        <div class="timer-display" id="mainTime">00:02:21</div>
-        <span class="status-pill" id="timerStatus">Running</span>
-      </div>
-    </section>
+    <!-- Subtle footer hint for UI testing -->
+    <footer class="fixed bottom-6 left-0 right-0 text-center pointer-events-none">
+        <p class="text-xs text-slate-400 tracking-wide">
+            Click anywhere on the Save button to trigger confetti at that exact point
+        </p>
+    </footer>
 
-    <!-- View 2: Mistakes Log -->
-    <section id="logView" class="view">
-      <div class="toolbar">
-        <div><span class="count-pill" id="entryCount">1 entry</span></div>
-        <input type="search" id="searchInput" class="search-input" placeholder="Search ID, domain, or notes" />
-      </div>
-      <div class="log-list" id="logList"></div>
-    </section>
+    <script>
+        (function () {
+            'use strict';
 
-    <!-- View 3: College Board Desmos (Middle 80%) -->
-    <section id="desmosView" class="view">
-      <div class="desmos-frame-wrap">
-        <iframe
-          class="desmos-frame"
-          src="https://www.desmos.com/testing/cb-sat-ap/graphing"
-          title="College Board Desmos Graphing Calculator"
-          loading="lazy"
-        ></iframe>
-      </div>
-    </section>
-  </div>
+            // DOM element references
+            const saveBtn = document.getElementById('saveBtn');
+            const resetBtn = document.getElementById('resetBtn');
+            const canvas = document.getElementById('confettiCanvas');
+            const ctx = canvas.getContext('2d');
 
-  <script>
-    const mistakes = [
-      { id: "f1bfbed3", domain: "Information and Ideas", notes: "zxccvgdsfgsdfg" }
-    ];
+            // Confetti color palette tailored to complement #2563eb
+            const CONFETTI_COLORS = [
+                '#2563eb', // Primary blue
+                '#3b82f6', // Bright blue
+                '#60a5fa', // Sky blue
+                '#10b981', // Emerald accent
+                '#f59e0b', // Amber pop
+                '#ec4899', // Rose pop
+                '#8b5cf6'  // Violet accent
+            ];
 
-    const tabBtns = document.querySelectorAll(".tab-btn");
-    const views = document.querySelectorAll(".view");
-    const mainTimeEl = document.getElementById("mainTime");
-    const desmosTimeEl = document.getElementById("desmosTime");
-    const logList = document.getElementById("logList");
-    const entryCount = document.getElementById("entryCount");
-    const searchInput = document.getElementById("searchInput");
+            // Animation state
+            let particles = [];
+            let animationFrameId = null;
+            let isAnimating = false;
+            let resetTimeoutId = null;
 
-    // Live stopwatch starting at 00:02:21
-    let elapsedSeconds = 2 * 60 + 21;
-    function formatTime(total) {
-      const h = String(Math.floor(total / 3600)).padStart(2, "0");
-      const m = String(Math.floor((total % 3600) / 60)).padStart(2, "0");
-      const s = String(total % 60).padStart(2, "0");
-      return `${h}:${m}:${s}`;
-    }
+            /**
+             * Resizes the canvas to match the viewport using devicePixelRatio
+             * so confetti particles remain razor-sharp on Retina / HiDPI screens.
+             */
+            function resizeCanvas() {
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = Math.floor(window.innerWidth * dpr);
+                canvas.height = Math.floor(window.innerHeight * dpr);
+                canvas.style.width = window.innerWidth + 'px';
+                canvas.style.height = window.innerHeight + 'px';
+                ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            }
 
-    function updateTimerDisplays() {
-      const formatted = formatTime(elapsedSeconds);
-      mainTimeEl.textContent = formatted;
-      desmosTimeEl.textContent = formatted;
-    }
+            /**
+             * Spawns a small, crisp burst of confetti particles centered slightly
+             * above the exact click coordinates (x, y).
+             *
+             * @param {number} originX - The clientX coordinate of the click
+             * @param {number} originY - The clientY coordinate of the click
+             */
+            function spawnConfetti(originX, originY) {
+                const particleCount = 34;
+                // Offset origin slightly upward so the burst emerges cleanly above the click spot
+                const spawnY = originY - 12;
 
-    setInterval(() => {
-      elapsedSeconds += 1;
-      updateTimerDisplays();
-    }, 1000);
+                for (let i = 0; i < particleCount; i++) {
+                    // Spread particles in an upward fan (-140° to -40° in radians)
+                    const angle = (-Math.PI / 2) + (Math.random() - 0.5) * 1.65;
+                    const speed = 2.4 + Math.random() * 4.4;
+                    const isCircle = Math.random() > 0.65;
 
-    // Tab switching + Desmos 10/80/10 layout toggle
-    tabBtns.forEach(btn => {
-      btn.addEventListener("click", () => {
-        const target = btn.dataset.tab;
+                    particles.push({
+                        x: originX + (Math.random() - 0.5) * 6,
+                        y: spawnY + (Math.random() - 0.5) * 4,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed - 0.8,
+                        gravity: 0.14 + Math.random() * 0.06,
+                        drag: 0.965,
+                        width: isCircle ? 5 : (5 + Math.random() * 4),
+                        height: isCircle ? 5 : (3 + Math.random() * 3),
+                        isCircle: isCircle,
+                        color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
+                        rotation: Math.random() * Math.PI * 2,
+                        rotationSpeed: (Math.random() - 0.5) * 0.28,
+                        alpha: 1,
+                        life: 0,
+                        maxLife: 46 + Math.floor(Math.random() * 24)
+                    });
+                }
 
-        tabBtns.forEach(b => b.classList.remove("active"));
-        views.forEach(v => v.classList.remove("active"));
+                if (!isAnimating) {
+                    isAnimating = true;
+                    animationFrameId = requestAnimationFrame(updateConfetti);
+                }
+            }
 
-        btn.classList.add("active");
-        document.getElementById(target).classList.add("active");
+            /**
+             * Main animation loop to update physics, draw particles, and fade them out.
+             * Reveals the minimalist Reset button once the burst finishes.
+             */
+            function updateConfetti() {
+                ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
 
-        document.body.classList.toggle("desmos-mode", target === "desmosView");
-      });
-    });
+                for (let i = particles.length - 1; i >= 0; i--) {
+                    const p = particles[i];
+                    p.life += 1;
 
-    // Render compact mistakes list
-    function renderList(filter = "") {
-      const q = filter.trim().toLowerCase();
-      const filtered = mistakes.filter(m =>
-        m.id.toLowerCase().includes(q) ||
-        m.domain.toLowerCase().includes(q) ||
-        m.notes.toLowerCase().includes(q)
-      );
+                    // Apply physics (drag + gravity)
+                    p.vx *= p.drag;
+                    p.vy *= p.drag;
+                    p.vy += p.gravity;
 
-      logList.innerHTML = filtered.map(m => `
-        <article class="log-card">
-          <div class="card-top">
-            <div>
-              <a href="#${m.id}" class="id-link">${m.id}</a>
-              <span class="domain-badge">${m.domain}</span>
-            </div>
-          </div>
-          <div class="card-notes">${m.notes}</div>
-        </article>
-      `).join("");
+                    p.x += p.vx;
+                    p.y += p.vy;
+                    p.rotation += p.rotationSpeed;
 
-      entryCount.textContent = `${filtered.length} ${filtered.length === 1 ? "entry" : "entries"}`;
-    }
+                    // Graceful fade-out during the second half of the particle's life
+                    const progress = p.life / p.maxLife;
+                    p.alpha = progress < 0.45 ? 1 : Math.max(0, 1 - (progress - 0.45) / 0.55);
 
-    searchInput.addEventListener("input", e => renderList(e.target.value));
-    renderList();
-  </script>
+                    // Draw particle
+                    ctx.save();
+                    ctx.globalAlpha = p.alpha;
+                    ctx.translate(p.x, p.y);
+                    ctx.rotate(p.rotation);
+                    ctx.fillStyle = p.color;
+
+                    if (p.isCircle) {
+                        ctx.beginPath();
+                        ctx.arc(0, 0, p.width / 2, 0, Math.PI * 2);
+                        ctx.fill();
+                    } else {
+                        ctx.fillRect(-p.width / 2, -p.height / 2, p.width, p.height);
+                    }
+                    ctx.restore();
+
+                    // Remove finished particles
+                    if (p.life >= p.maxLife || p.alpha <= 0) {
+                        particles.splice(i, 1);
+                    }
+                }
+
+                if (particles.length > 0) {
+                    animationFrameId = requestAnimationFrame(updateConfetti);
+                } else {
+                    isAnimating = false;
+                    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+                    showResetButton();
+                }
+            }
+
+            /**
+             * Reveals the subtle reset control after confetti completes.
+             */
+            function showResetButton() {
+                clearTimeout(resetTimeoutId);
+                resetTimeoutId = setTimeout(() => {
+                    resetBtn.classList.remove('is-hidden');
+                }, 80);
+            }
+
+            /**
+             * Handles clicking the Save button: captures exact pointer coordinates,
+             * smoothly hides the button, and triggers the confetti burst above that point.
+             *
+             * @param {MouseEvent} event
+             */
+            function handleSaveClick(event) {
+                try {
+                    // Fallback to button center if triggered via keyboard (Enter/Space)
+                    let clickX = event.clientX;
+                    let clickY = event.clientY;
+
+                    if (clickX === 0 && clickY === 0) {
+                        const rect = saveBtn.getBoundingClientRect();
+                        clickX = rect.left + rect.width / 2;
+                        clickY = rect.top + rect.height / 2;
+                    }
+
+                    // Smoothly hide the Save button
+                    saveBtn.classList.add('is-hidden');
+                    saveBtn.setAttribute('aria-hidden', 'true');
+
+                    // Spawn crisp confetti right above the click coordinates
+                    spawnConfetti(clickX, clickY);
+                } catch (err) {
+                    console.error('Error triggering Save confetti interaction:', err);
+                }
+            }
+
+            /**
+             * Resets the prototype back to its initial state for easy re-testing.
+             */
+            function handleResetClick() {
+                clearTimeout(resetTimeoutId);
+                if (animationFrameId) {
+                    cancelAnimationFrame(animationFrameId);
+                    animationFrameId = null;
+                }
+                particles = [];
+                isAnimating = false;
+                ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+
+                resetBtn.classList.add('is-hidden');
+                saveBtn.classList.remove('is-hidden');
+                saveBtn.removeAttribute('aria-hidden');
+                saveBtn.focus({ preventScroll: true });
+            }
+
+            // Event listeners
+            saveBtn.addEventListener('click', handleSaveClick);
+            resetBtn.addEventListener('click', handleResetClick);
+            window.addEventListener('resize', resizeCanvas);
+
+            // Initial canvas setup
+            window.addEventListener('load', resizeCanvas);
+            resizeCanvas();
+        })();
+    </script>
 </body>
 </html>

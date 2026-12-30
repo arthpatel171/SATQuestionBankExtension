@@ -21,7 +21,8 @@ changes.
 Opening a question by clicking its question ID, **Back**, or **Next** opens the
 Chrome side panel. Its stopwatch starts when the new question appears and stops
 when **Check answer** is clicked. An incorrect result reveals a **Notes for
-Error Log** textbox below the stopwatch. Save a note to add it to the SAT
+Error Log** textbox at the bottom of the panel, whichever view is open. Save a
+note to hide the textbox and add it to the SAT
 mistakes log, opened with the clipboard icon in the panel's top-right corner.
 The log lists the question ID, domain, and notes; clicking an ID opens that
 question in the active Question Bank tab.

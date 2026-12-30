@@ -29,17 +29,6 @@
       <output id="elapsed-time" role="timer" aria-live="off">00:00:00</output>
       <p id="timer-status" role="status" aria-live="polite">Waiting for a question</p>
     </section>
-    <section
-      id="error-notes-section"
-      class="error-notes"
-      aria-labelledby="error-notes-label"
-      hidden
-    >
-      <label id="error-notes-label" for="error-notes">Notes for Error Log</label>
-      <textarea id="error-notes" rows="6"></textarea>
-      <button id="save-error-note" type="button">Save</button>
-      <p id="error-note-status" role="status" aria-live="polite"></p>
-    </section>
   </main>
   <section id="mistakes-log-view" aria-labelledby="panel-title" hidden>
     <div class="log-toolbar">
@@ -63,6 +52,19 @@
       loading="lazy"
     ></iframe>
   </section>
+  <section
+    id="error-notes-section"
+    class="error-notes"
+    aria-labelledby="error-notes-label"
+    hidden
+  >
+    <label id="error-notes-label" for="error-notes">Notes for Error Log</label>
+    <textarea id="error-notes" rows="6"></textarea>
+    <button id="save-error-note" type="button">Save</button>
+    <p id="error-note-status" role="status" aria-live="polite"></p>
+  </section>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+  <script src="confetti.js"></script>
   <script src="stopwatch.js"></script>
 </body>
 </html>

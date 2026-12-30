@@ -36,8 +36,9 @@ mistakes for later review.
 
 ## 4. Error log
 
-- When an answer is incorrect, show a notes box below the stopwatch with the
-  label **Notes for Error Log**. Keep it hidden until the answer checker
+- When an answer is incorrect, show a notes box at the bottom of the side panel,
+  in the same position in every view, with the label **Notes for Error Log**.
+  Hide it once the note is saved. Keep it hidden until the answer checker
   determines that the submitted answer is incorrect.
 - Provide a **Save** action that saves the note to a central, consolidated
   error log.

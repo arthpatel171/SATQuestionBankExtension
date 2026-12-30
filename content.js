@@ -20,12 +20,16 @@
   const statusesStorageKey = "questionStatuses";
   const mistakesLogStorageKey = "satMistakeLog";
   const stopwatchStorageKey = "questionStopwatch";
+  // Characters available for a positive SAT answer; a minus sign is extra.
+  const maxAnswerEntryLength = 5;
   let questionStatusWriteQueue = Promise.resolve();
+  let cachedQuestionStatuses = null;
+  let questionStatusesLoading = false;
   let activeStopwatchQuestionId = null;
   let activeStopwatchMetadata = { section: null, domain: null };
   let extensionContextInvalidated = false;
   let pageObserver = null;
-  let excludeActiveQuestionsCheckTimer = null;
+  let preparedResultsTable = null;
 
   function handleExtensionApiError(error, operation) {
     const message = String(error?.message || error || "");
@@ -365,13 +369,25 @@
       });
   }
 
-  function loadQuestionNavigationColors() {
-    if (extensionContextInvalidated) {
+  function renderQuestionStatuses(statuses) {
+    updateQuestionNavigationColors(statuses);
+    updateCurrentQuestionIdColor(statuses);
+  }
+
+  // Storage is read once; storage.onChanged keeps the cache current afterwards.
+  function refreshQuestionStatusColors() {
+    if (cachedQuestionStatuses) {
+      renderQuestionStatuses(cachedQuestionStatuses);
+      return;
+    }
+    if (extensionContextInvalidated || questionStatusesLoading) {
       return;
     }
 
+    questionStatusesLoading = true;
     try {
       chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {
+        questionStatusesLoading = false;
         if (extensionContextInvalidated) {
           return;
         }
@@ -383,11 +399,12 @@
           return;
         }
 
-        const statuses = result[statusesStorageKey];
-        updateQuestionNavigationColors(statuses);
-        updateCurrentQuestionIdColor(statuses);
+        // A change event during the load is newer than this result.
+        cachedQuestionStatuses ??= result[statusesStorageKey] || {};
+        renderQuestionStatuses(cachedQuestionStatuses);
       });
     } catch (error) {
+      questionStatusesLoading = false;
       handleExtensionApiError(
         error,
         "Unable to load question navigation statuses."
@@ -802,7 +819,8 @@
       .trim()
       .replace(/[−–]/g, "-")
       .replace(/\\frac\s*\{\s*([+-]?\d+)\s*\}\s*\{\s*(\d+)\s*\}/i, "$1/$2")
-      .replace(/(?:start\s+)?fraction\s+([+-]?\d+)\s+over\s+(\d+)(?:\s+end\s+fraction)?/i, "$1/$2")
+      .replace(/\b(?:negative|minus)\s+/gi, "-")
+      .replace(/(?:start\s*)?fraction\s+([+-]?\d+)\s+over\s+(\d+)(?:\s+end\s*fraction)?/i, "$1/$2")
       .replace(/\s+over\s+/i, "/")
       .trim();
     const mixedMatch = text.match(/^([+-]?)(\d+)\s+(\d+)\s*\/\s*(\d+)$/);
@@ -831,6 +849,47 @@
     return makeRational(numerator, denominator);
   }
 
+  function fitsAnswerEntry({ numerator, denominator }) {
+    const magnitude = numerator < 0n ? -numerator : numerator;
+    const whole = magnitude / denominator;
+    const wholeLength = whole === 0n ? 0 : String(whole).length;
+    if (denominator === 1n) {
+      return wholeLength <= maxAnswerEntryLength;
+    }
+
+    const decimalPlaces = maxAnswerEntryLength - wholeLength - 1;
+    return (
+      decimalPlaces > 0 &&
+      (magnitude * 10n ** BigInt(decimalPlaces)) % denominator === 0n
+    );
+  }
+
+  // The SAT accepts a truncated or rounded decimal only when the exact value
+  // does not fit the entry box and the submitted decimal fills the box.
+  function isAcceptedDecimalApproximation(userAnswer, correct) {
+    const match = userAnswer
+      .trim()
+      .replace(/[−–]/g, "-")
+      .match(/^([+-]?)(\d*)\.(\d+)$/);
+    if (
+      !match ||
+      match[2].length + 1 + match[3].length < maxAnswerEntryLength ||
+      (match[1] === "-") !== correct.numerator < 0n ||
+      fitsAnswerEntry(correct)
+    ) {
+      return false;
+    }
+
+    const submitted = BigInt(`${match[2]}${match[3]}`);
+    const magnitude =
+      correct.numerator < 0n ? -correct.numerator : correct.numerator;
+    const scaled = magnitude * 10n ** BigInt(match[3].length);
+    const truncated = scaled / correct.denominator;
+    const rounded =
+      (scaled * 2n + correct.denominator) / (correct.denominator * 2n);
+    return submitted === truncated || submitted === rounded;
+  }
+
   function isEquivalentNumericAnswer(userAnswer, correctAnswerText) {
     const submitted = parseNumericAnswer(userAnswer);
     if (!submitted) {
@@ -838,13 +897,14 @@
     }
 
     return correctAnswerText
-      .split(/[,;]/)
+      .split(/[,;]|\bor\b/i)
       .map((answer) => parseNumericAnswer(answer))
       .some(
         (correct) =>
           correct &&
-          submitted.numerator * correct.denominator ===
-            correct.numerator * submitted.denominator
+          (submitted.numerator * correct.denominator ===
+            correct.numerator * submitted.denominator ||
+            isAcceptedDecimalApproximation(userAnswer, correct))
       );
   }
 
@@ -1569,38 +1629,72 @@
     });
   }
 
-  function enableExcludeActiveQuestions() {
-    const checkbox = document.querySelector(
+  function wait(milliseconds) {
+    return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
+  }
+
+  function getExcludeActiveQuestionsCheckbox() {
+    return document.querySelector(
       '.bluebook-questions-filter input[aria-label="Exclude Active Questions Toggle"]'
     );
+  }
+
+  // The site applies this filter only when the checkbox changes. Results that
+  // load after the change are shown unfiltered, so wait for the questions. The
+  // site creates a new #results-table for each load, so handle each one once;
+  // this also leaves the checkbox alone if the user clears it afterwards.
+  async function prepareSearchResults() {
+    const resultsTable = document.querySelector("#results-table");
     if (
-      !(checkbox instanceof HTMLInputElement) ||
-      checkbox.checked ||
-      checkbox.disabled
+      !resultsTable ||
+      resultsTable === preparedResultsTable ||
+      !resultsTable.querySelector("button.view-question-button[id]") ||
+      !getExcludeActiveQuestionsCheckbox()
     ) {
       return;
     }
 
-    checkbox.click();
-  }
+    preparedResultsTable = resultsTable;
+    document
+      .querySelector(".search-criteria")
+      ?.scrollIntoView({ block: "start" });
 
-  function scheduleExcludeActiveQuestionsCheck() {
-    if (excludeActiveQuestionsCheckTimer !== null) {
-      return;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      // Let the site finish processing the loaded results or the last click.
+      await wait(150);
+      if (!resultsTable.isConnected) {
+        return;
+      }
+
+      const checkbox = getExcludeActiveQuestionsCheckbox();
+      if (!checkbox || checkbox.disabled) {
+        continue;
+      }
+
+      if (checkbox.checked) {
+        // Checked before these results loaded, so it must change to apply.
+        checkbox.click();
+        await wait(150);
+      }
+      if (!checkbox.checked) {
+        checkbox.click();
+      }
+
+      await wait(150);
+      if (checkbox.isConnected && checkbox.checked) {
+        return;
+      }
     }
 
-    excludeActiveQuestionsCheckTimer = window.setTimeout(() => {
-      excludeActiveQuestionsCheckTimer = null;
-      enableExcludeActiveQuestions();
-    }, 500);
+    console.error('Could not turn on "Exclude Active Questions".');
   }
 
   addQuestionResetButton();
   addControls();
   addAnswerChoiceControls();
   addFreeResponseControls();
-  scheduleExcludeActiveQuestionsCheck();
-  loadQuestionNavigationColors();
+  prepareSearchResults();
+  refreshQuestionStatusColors();
   startStopwatchForCurrentQuestion();
 
   if (!extensionContextInvalidated) {
@@ -1614,8 +1708,8 @@
       addControls();
       addAnswerChoiceControls();
       addFreeResponseControls();
-      scheduleExcludeActiveQuestionsCheck();
-      loadQuestionNavigationColors();
+      prepareSearchResults();
+      refreshQuestionStatusColors();
       startStopwatchForCurrentQuestion();
     });
     pageObserver.observe(document.body, {
@@ -1628,9 +1722,8 @@
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
         if (areaName === "local" && changes[statusesStorageKey]) {
-          const statuses = changes[statusesStorageKey].newValue || {};
-          updateQuestionNavigationColors(statuses);
-          updateCurrentQuestionIdColor(statuses);
+          cachedQuestionStatuses = changes[statusesStorageKey].newValue || {};
+          renderQuestionStatuses(cachedQuestionStatuses);
         }
       });
     } catch (error) {
