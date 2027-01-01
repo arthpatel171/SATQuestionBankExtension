@@ -1,6 +1,7 @@
 "use strict";
 
 const stopwatchStorageKey = "questionStopwatch";
+const questionBankUrl = "https://satsuiteeducatorquestionbank.collegeboard.org/";
 let stopwatchWriteQueue = Promise.resolve();
 
 function enqueueStopwatchUpdate(update) {
@@ -20,9 +21,44 @@ function openSidePanel(tabId) {
   return Promise.all([enabled, chrome.sidePanel.open({ tabId })]);
 }
 
-chrome.action.onClicked.addListener((tab) => {
-  openSidePanel(tab.id).catch((error) => {
+// Chrome opens a panel only during the click, before the new tab exists, so open
+// one for the whole window first. The new tab gets its own panel before it is
+// shown, and turning the window's panel off leaves only that one.
+async function openQuestionBank(windowId) {
+  const panelOpened = Promise.all([
+    chrome.sidePanel.setOptions({ path: "stopwatch.html", enabled: true }),
+    chrome.sidePanel.open({ windowId })
+  ]).catch((error) => {
     console.error("Unable to open the side panel from the toolbar icon.", error);
+  });
+
+  try {
+    const tab = await chrome.tabs.create({
+      url: `${questionBankUrl}digital/search`,
+      windowId,
+      active: false
+    });
+    await chrome.sidePanel.setOptions({
+      tabId: tab.id,
+      path: "stopwatch.html",
+      enabled: true
+    });
+    await panelOpened;
+    await chrome.tabs.update(tab.id, { active: true });
+  } finally {
+    await chrome.sidePanel.setOptions({ enabled: false });
+  }
+}
+
+chrome.action.onClicked.addListener((tab) => {
+  // The host permission shares the address of Question Bank tabs only.
+  // A tab that is still loading has only a pending address.
+  const url = tab.pendingUrl || tab.url;
+  const opened = url?.startsWith(questionBankUrl)
+    ? openSidePanel(tab.id)
+    : openQuestionBank(tab.windowId);
+  opened.catch((error) => {
+    console.error("Unable to open the Question Bank from the toolbar icon.", error);
   });
 });
 

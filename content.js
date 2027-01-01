@@ -19,13 +19,11 @@
   ];
   const statusesStorageKey = "questionStatuses";
   const mistakesLogStorageKey = "satMistakeLog";
-  const answeredBySearchStorageKey = "answeredQuestionsBySearch";
   const stopwatchStorageKey = "questionStopwatch";
   // Characters available for a positive SAT answer; a minus sign is extra.
   const maxAnswerEntryLength = 5;
   let questionStatusWriteQueue = Promise.resolve();
   let cachedQuestionStatuses = null;
-  let cachedAnsweredBySearch = null;
   let questionStatusesLoading = false;
   let activeStopwatchQuestionId = null;
   let activeStopwatchMetadata = { section: null, domain: null };
@@ -135,7 +133,7 @@
 
       if (
         !window.confirm(
-          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry, and its place in the answered count and your progress.`
+          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, mistake log entry, and place in your progress.`
         )
       ) {
         return;
@@ -327,7 +325,7 @@
     const detail = document.createElement("span");
     detail.textContent = isCorrect
       ? "Nice work."
-      : "Jot down why in the side panel so it doesn't get you twice.";
+      : "Jot down why in the side panel so you learn your mistakes";
     text.append(title, detail);
 
     const explain = document.createElement("button");
@@ -568,59 +566,7 @@
       .join(" | ");
   }
 
-  function updateAnsweredCount() {
-    const header = getQuestionIdElement()?.closest(".cb-dialog-header");
-    const searchKey = getSearchKey();
-    if (!header || !searchKey || !cachedAnsweredBySearch) {
-      return;
-    }
-
-    let badge = header.querySelector(".question-bank-answered-count");
-    if (!badge) {
-      badge = document.createElement("span");
-      badge.className = "question-bank-answered-count";
-      badge.title = "Questions answered in this search";
-      badge.setAttribute("role", "status");
-      getQuestionIdElement().insertAdjacentElement("afterend", badge);
-    }
-
-    const count = cachedAnsweredBySearch[searchKey]?.length || 0;
-    const text = `${count} answered`;
-    // Rewriting the same text would trigger the page observer again.
-    if (badge.textContent !== text) {
-      badge.textContent = text;
-    }
-  }
-
-  function recordAnsweredQuestion(questionId) {
-    const searchKey = getSearchKey();
-    if (!searchKey || extensionContextInvalidated) {
-      return;
-    }
-
-    questionStatusWriteQueue = questionStatusWriteQueue
-      .then(async () => {
-        const result = await chrome.storage.local.get({
-          [answeredBySearchStorageKey]: {}
-        });
-        const answeredBySearch = result[answeredBySearchStorageKey];
-        const answered = answeredBySearch[searchKey] || [];
-        if (answered.includes(questionId)) {
-          return;
-        }
-
-        answeredBySearch[searchKey] = [...answered, questionId];
-        await chrome.storage.local.set({
-          [answeredBySearchStorageKey]: answeredBySearch
-        });
-      })
-      .catch((error) => {
-        handleExtensionApiError(error, "Unable to save the answered count.");
-      });
-  }
-
   function renderQuestionStatuses(statuses) {
-    updateAnsweredCount();
     updateQuestionNavigationColors(statuses);
     updateCurrentQuestionIdColor(statuses);
   }
@@ -638,8 +584,7 @@
     questionStatusesLoading = true;
     try {
       const defaults = {
-        [statusesStorageKey]: {},
-        [answeredBySearchStorageKey]: {}
+        [statusesStorageKey]: {}
       };
       chrome.storage.local.get(defaults, (result) => {
         questionStatusesLoading = false;
@@ -656,7 +601,6 @@
 
         // A change event during the load is newer than this result.
         cachedQuestionStatuses ??= result[statusesStorageKey] || {};
-        cachedAnsweredBySearch ??= result[answeredBySearchStorageKey] || {};
         renderQuestionStatuses(cachedQuestionStatuses);
       });
     } catch (error) {
@@ -781,7 +725,6 @@
               {
                 [statusesStorageKey]: {},
                 [mistakesLogStorageKey]: [],
-                [answeredBySearchStorageKey]: {},
                 [PracticeLog.storageKey]: []
               },
               (result) => {
@@ -804,15 +747,7 @@
                   [PracticeLog.storageKey]: result[
                     PracticeLog.storageKey
                   ].filter((entry) => entry.questionId !== questionId),
-                  [statusesStorageKey]: statuses,
-                  [answeredBySearchStorageKey]: Object.fromEntries(
-                    Object.entries(result[answeredBySearchStorageKey]).map(
-                      ([searchKey, answered]) => [
-                        searchKey,
-                        answered.filter((id) => id !== questionId)
-                      ]
-                    )
-                  )
+                  [statusesStorageKey]: statuses
                 };
                 if (Array.isArray(storedMistakes)) {
                   changes[mistakesLogStorageKey] = storedMistakes.filter(
@@ -854,7 +789,6 @@
     updateQuestionStatus(questionId, (record) => {
       record.outcome = outcome;
     });
-    recordAnsweredQuestion(questionId);
   }
 
   function toggleQuestionReview(questionId) {
@@ -2224,11 +2158,6 @@
   if (!extensionContextInvalidated) {
     try {
       chrome.storage.onChanged.addListener((changes, areaName) => {
-        if (areaName === "local" && changes[answeredBySearchStorageKey]) {
-          cachedAnsweredBySearch =
-            changes[answeredBySearchStorageKey].newValue || {};
-          updateAnsweredCount();
-        }
         if (areaName === "local" && changes[statusesStorageKey]) {
           cachedQuestionStatuses = changes[statusesStorageKey].newValue || {};
           renderQuestionStatuses(cachedQuestionStatuses);

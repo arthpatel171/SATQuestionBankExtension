@@ -29,6 +29,10 @@ const mistakesLogEmptyElement = document.querySelector("#mistakes-log-empty");
 const mistakesLogStatusElement = document.querySelector("#mistakes-log-status");
 const mistakesLogCountElement = document.querySelector("#mistakes-log-count");
 const mistakesLogSearchElement = document.querySelector("#mistakes-log-search");
+const logTransferStatusElement = document.querySelector("#log-transfer-status");
+const importLogButton = document.querySelector("#import-log");
+const importLogFileElement = document.querySelector("#import-log-file");
+const exportLogButton = document.querySelector("#export-log");
 const todaySheetElement = document.querySelector("#today-sheet");
 const todayCountElement = document.querySelector("#today-count");
 const todayMessageElement = document.querySelector("#today-message");
@@ -340,9 +344,15 @@ function updateDesmosAvailability(timer) {
   }
 }
 
+// Multiple-choice answers are saved as "A. choice text"; show only the letter.
+function getShortAnswer(answer) {
+  return answer.match(/^([A-Z])\.(?:\s|$)/)?.[1] || answer;
+}
+
 function renderMistakesLog(entries) {
   mistakesLogBodyElement.replaceChildren();
   currentMistakeEntries = entries.slice();
+  exportLogButton.disabled = entries.length === 0;
   const query = mistakesLogSearchElement.value.trim().toLowerCase();
   const allEntries = entries.slice().reverse();
   const savedEntries = allEntries.filter((entry) =>
@@ -378,6 +388,8 @@ function renderMistakesLog(entries) {
     domainBadge.className = "domain-badge";
     domainBadge.dataset.section = entry.section || "";
     domainBadge.textContent = entry.domain;
+    domainBadge.title = entry.domain;
+    heading.appendChild(domainBadge);
 
     let editor = null;
     const actions = document.createElement("div");
@@ -440,7 +452,16 @@ function renderMistakesLog(entries) {
     }
 
     heading.appendChild(actions);
-    card.append(heading, domainBadge);
+    card.appendChild(heading);
+
+    // The answer comes before the note so the note can wrap around it.
+    if (entry.answer) {
+      const answer = document.createElement("p");
+      answer.className = "mistake-card-answer";
+      answer.textContent = `You answered ${getShortAnswer(entry.answer)}`;
+      answer.title = `You answered ${entry.answer}`;
+      card.appendChild(answer);
+    }
 
     if (editor) {
       card.appendChild(editor);
@@ -451,13 +472,6 @@ function renderMistakesLog(entries) {
       notes.textContent = entry.notes;
       notes.addEventListener("dblclick", startEditing);
       card.appendChild(notes);
-    }
-
-    if (entry.answer) {
-      const answer = document.createElement("p");
-      answer.className = "mistake-card-answer";
-      answer.textContent = `You answered ${entry.answer}`;
-      card.appendChild(answer);
     }
 
     mistakesLogBodyElement.appendChild(card);
@@ -491,6 +505,119 @@ function updateMistakesLog(updateEntries, onSaved) {
           });
         });
       })
+  );
+}
+
+function showLogTransferStatus(message, isError = false) {
+  logTransferStatusElement.textContent = message;
+  logTransferStatusElement.classList.toggle("error", isError);
+}
+
+function exportMistakesLog() {
+  const url = URL.createObjectURL(
+    new Blob([JSON.stringify(currentMistakeEntries, null, 2)], {
+      type: "application/json"
+    })
+  );
+  const now = new Date();
+  const day = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map((part) => String(part).padStart(2, "0"))
+    .join("-");
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `sat-mistakes-log-${day}.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  showLogTransferStatus("");
+}
+
+// Returns only the fields the log uses, or null if the entry cannot be shown.
+function readImportedMistake(entry) {
+  const questionId =
+    typeof entry?.questionId === "string" ? entry.questionId.trim() : "";
+  if (
+    !questionId ||
+    typeof entry.domain !== "string" ||
+    typeof entry.notes !== "string"
+  ) {
+    return null;
+  }
+
+  return {
+    questionId,
+    domain: entry.domain,
+    notes: entry.notes,
+    answer: typeof entry.answer === "string" ? entry.answer : null,
+    section: typeof entry.section === "string" ? entry.section : null,
+    createdAt: Number.isFinite(entry.createdAt) ? entry.createdAt : 0
+  };
+}
+
+// Each question has one entry. The newer one wins, and a tie keeps the saved
+// entry because its note may have been edited since it was exported.
+function mergeMistakes(savedEntries, importedEntries) {
+  const merged = savedEntries.slice();
+  const changedIds = new Set();
+  importedEntries.forEach((entry) => {
+    const index = merged.findIndex(
+      (savedEntry) => savedEntry?.questionId === entry.questionId
+    );
+    if (index === -1) {
+      merged.push(entry);
+    } else if (entry.createdAt > (merged[index].createdAt || 0)) {
+      merged[index] = entry;
+    } else {
+      return;
+    }
+    changedIds.add(entry.questionId);
+  });
+  merged.sort((a, b) => (a?.createdAt || 0) - (b?.createdAt || 0));
+  return { merged, changedCount: changedIds.size };
+}
+
+async function importMistakesLog(file) {
+  showLogTransferStatus("");
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+  } catch (error) {
+    console.error("Unable to read the imported mistakes log.", error);
+    showLogTransferStatus("Couldn't import: that file isn't valid JSON.", true);
+    return;
+  }
+
+  const imported = Array.isArray(data)
+    ? data.map(readImportedMistake).filter(Boolean)
+    : [];
+  if (!imported.length) {
+    showLogTransferStatus(
+      "Couldn't import: no mistakes log entries in that file.",
+      true
+    );
+    return;
+  }
+
+  const importedIds = new Set(imported.map((entry) => entry.questionId));
+  const invalidCount = data.length - imported.length;
+  let changedCount = 0;
+  updateMistakesLog(
+    (entries) => {
+      const result = mergeMistakes(entries, imported);
+      changedCount = result.changedCount;
+      return result.merged;
+    },
+    () => {
+      const keptCount = importedIds.size - changedCount;
+      showLogTransferStatus(
+        [
+          `Imported ${changedCount} ${changedCount === 1 ? "entry" : "entries"}.`,
+          keptCount && `${keptCount} already in your log.`,
+          invalidCount && `${invalidCount} unreadable, skipped.`
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+    }
   );
 }
 
@@ -827,8 +954,19 @@ viewSwitchOptions.forEach((option) => {
 mistakesLogSearchElement.addEventListener("input", () => {
   renderMistakesLog(currentMistakeEntries);
 });
+exportLogButton.addEventListener("click", exportMistakesLog);
+importLogButton.addEventListener("click", () => importLogFileElement.click());
+importLogFileElement.addEventListener("change", () => {
+  const [file] = importLogFileElement.files;
+  if (file) {
+    importMistakesLog(file).finally(() => {
+      // Lets the same file be chosen again.
+      importLogFileElement.value = "";
+    });
+  }
+});
 saveErrorNoteButton.addEventListener("click", saveErrorNote);
-errorReasonsElement.addEventListener("click", (event) => {
+errorReasonsElement?.addEventListener("click", (event) => {
   const button = event.target.closest("button");
   if (!button) {
     return;

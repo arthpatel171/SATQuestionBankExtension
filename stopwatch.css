@@ -275,6 +275,7 @@ body {
 /* Mistakes log */
 
 #mistakes-log-view {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -341,31 +342,34 @@ body {
   display: grid;
   flex: 1 1 auto;
   align-content: start;
-  gap: 10px;
+  gap: 5px;
   min-height: 0;
+  /* Lets the last entry scroll clear of the import and export buttons. */
+  padding-bottom: 42px;
   overflow-y: auto;
 }
 
 .mistake-card {
+  display: flow-root;
   min-width: 0;
-  padding: 14px 16px;
-  border-radius: var(--radius);
+  padding: 5px 12px 7px;
+  border-radius: 12px;
   background: var(--surface);
 }
 
 .mistake-card-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
 }
 
 .log-question-link {
+  flex: 0 0 auto;
   padding: 2px 0;
   border: 0;
   background: transparent;
   color: var(--blue);
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -381,45 +385,57 @@ body {
   font-size: 12px;
 }
 
+.mistake-card .domain-badge {
+  min-width: 0;
+  padding: 1px 8px;
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .domain-badge[data-section="Math"] {
   background: var(--blue-soft);
 }
 
 .mistake-card-notes {
-  margin: 10px 0;
-  font-size: 15px;
-  line-height: 1.5;
+  margin: 0;
+  font-size: 14px;
+  line-height: 19px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
 .mistake-card-answer {
-  display: -webkit-box;
-  margin-top: 10px;
+  float: right;
+  max-width: 70%;
+  margin-left: 10px;
   overflow: hidden;
   color: var(--ink-muted);
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-size: 12px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .log-row-actions {
   display: flex;
   flex: 0 0 auto;
   gap: 2px;
+  margin-right: -6px;
+  margin-left: auto;
 }
 
 .log-row-actions button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
-  padding: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 5px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-muted);
 }
@@ -435,8 +451,8 @@ body {
 }
 
 .log-row-actions svg {
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -447,19 +463,75 @@ body {
 .log-row-actions.editing {
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 10px;
+  margin: 6px 0 0;
 }
 
 .log-row-actions.editing button {
   width: auto;
-  padding: 6px 14px;
-  font-size: 14px;
+  padding: 4px 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 
 .log-row-actions.editing button:first-child {
   background: var(--blue);
   color: #ffffff;
+}
+
+.log-transfer {
+  position: absolute;
+  right: 6px;
+  bottom: 2px;
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: 0 2px 8px rgba(22, 32, 74, 0.16);
+}
+
+.log-transfer button {
+  min-height: 30px;
+  padding: 4px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--blue-deep);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.log-transfer button + button {
+  border-left: 1px solid var(--line);
+}
+
+.log-transfer button:hover:not(:disabled) {
+  background: var(--blue-soft);
+}
+
+.log-transfer button:focus-visible {
+  border-radius: 9px;
+  outline-offset: -3px;
+}
+
+.log-transfer button:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+  opacity: 0.6;
+}
+
+#log-transfer-status {
+  margin: 0 4px 8px;
+  color: var(--green-deep);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+#log-transfer-status:empty {
+  display: none;
+}
+
+#log-transfer-status.error {
+  color: var(--red-deep);
 }
 
 /* Progress */
@@ -676,7 +748,10 @@ body {
 }
 
 .log-note-editor {
-  margin-top: 10px;
+  clear: both;
+  min-height: 60px;
+  padding: 7px 10px;
+  border-radius: 10px;
 }
 
 #save-error-note {

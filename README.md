@@ -12,10 +12,6 @@ clearing the review mark restores its saved answer outcome color. To see saved
 question statuses, right-click the extension icon and choose **Options**. Click
 Correct, Incorrect, or Review there to show only those questions.
 
-The top of the question popup shows how many different questions you have
-answered in the current search. Each combination of assessment, section, and
-domains keeps its own saved count.
-
 The results list has a full-width pager that shows every page number, so any page
 is one click away. A bar under each number shows how much of that page is
 answered, and finished pages turn green with a check mark.
@@ -47,10 +43,13 @@ write your own. Save a note to hide the textbox and add it to the SAT mistakes
 log, opened with the **Mistakes** tab. The log lists the question ID, domain,
 notes, and the answer you gave; clicking an ID opens that
 question in the active Question Bank tab, changing the results page or running a
-new search for its domain when needed.
+new search for its domain when needed. **Export** saves the whole log as a JSON
+file, and **Import** adds the entries from one. If a question is already in the
+log, the newer entry is kept.
 
 The side panel closes when the question popup closes and is hidden on other tabs.
-Click the extension icon to open the panel on any tab without a question.
+On the Question Bank, click the extension icon to open the panel. On any other
+tab, the icon opens the Question Bank in a new tab with the panel.
 
 The interface uses the [Lexend](https://fonts.google.com/specimen/Lexend) font,
 bundled under the SIL Open Font License in `fonts/OFL.txt`.

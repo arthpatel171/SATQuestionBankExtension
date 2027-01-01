@@ -40,10 +40,19 @@
 
 #question-modal
   :is(.cb-modal-container, .cb-modal-content, .cb-dialog, .cb-dialog-container) {
-  border-radius: 24px !important;
+  border-radius: 18px !important;
+}
+
+#question-modal .cb-modal.cb-dialog-modal .cb-modal-container {
+  width: calc(100vw - 32px) !important;
+  max-width: none !important;
+  height: calc(100vh - 16px) !important;
+  max-height: none !important;
+  margin: 0 !important;
 }
 
 #question-modal .cb-dialog-container {
+  position: relative;
   overflow: hidden;
 }
 
@@ -51,38 +60,30 @@
   display: flex !important;
   align-items: center !important;
   gap: 12px !important;
+  min-height: 54px;
+  padding: 4px 12px !important;
   border-bottom: 2px solid var(--qb-line) !important;
 }
 
 #question-modal h4#modalTitle {
   display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 4px !important;
   margin: 0 !important;
-  padding: 4px 6px 4px 16px !important;
-  border-radius: 14px;
+  padding: 2px 3px 2px 12px !important;
+  border-radius: 11px;
   background: var(--qb-page);
   color: var(--qb-ink);
   font-family: var(--qb-font) !important;
-  font-size: 19px !important;
+  font-size: 15px !important;
   font-weight: 700 !important;
   letter-spacing: -0.01em;
+  line-height: 20px !important;
+  white-space: nowrap;
 }
 
 #question-modal .cb-dialog-header > button[data-cb-modal-close="true"] {
   margin-left: auto !important;
-}
-
-/* Auto margins here and on the close button center the count between them. */
-.question-bank-answered-count {
-  flex: 0 0 auto;
-  margin-left: auto;
-  color: var(--qb-ink-muted);
-  font-family: var(--qb-font);
-  font-size: 15px;
-  font-variant-numeric: tabular-nums;
-  font-weight: 600;
-  white-space: nowrap;
 }
 
 .question-bank-reset {
@@ -90,11 +91,11 @@
   flex: 0 0 auto;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  padding: 8px;
+  width: 30px;
+  height: 30px;
+  padding: 6px;
   border: 0 !important;
-  border-radius: 10px;
+  border-radius: 9px;
   background: transparent !important;
   color: inherit !important;
   cursor: pointer;
@@ -105,8 +106,8 @@
 }
 
 .question-bank-reset svg {
-  width: 20px;
-  height: 20px;
+  width: 18px;
+  height: 18px;
   fill: none;
   stroke: currentColor;
   stroke-linecap: round;
@@ -136,6 +137,10 @@
 
 /* Question details: one quiet strip instead of a heavy table. */
 
+#question-modal .question-detail-info {
+  padding: 4px 12px !important;
+}
+
 #question-modal .question-banner table {
   width: 100% !important;
   border: 0 !important;
@@ -153,16 +158,64 @@
 }
 
 #question-modal .question-banner th {
-  padding-bottom: 0 !important;
+  padding: 0 8px !important;
   color: var(--qb-ink-muted) !important;
-  font-size: 12px !important;
+  font-size: 11px !important;
   font-weight: 400 !important;
+  line-height: 14px !important;
 }
 
 #question-modal .question-banner td {
-  padding-top: 2px !important;
-  font-size: 15px !important;
+  padding: 0 8px !important;
+  font-size: 13px !important;
   font-weight: 600 !important;
+  line-height: 16px !important;
+}
+
+/* Centers the bars on the first line of text and aligns them with the label. */
+#question-modal .question-banner .difficulty-table-icon {
+  justify-content: flex-start;
+  gap: 4px;
+  width: auto;
+  margin: 4px 0 0 !important;
+}
+
+#question-modal .question-banner .difficulty-indicator {
+  width: 24px;
+}
+
+/* With enough width, the details sit in the header beside the question ID. */
+@media (min-width: 900px) {
+  #question-modal .question-detail-info {
+    position: absolute;
+    top: 0;
+    right: 56px;
+    left: 250px;
+    display: flex;
+    align-items: center;
+    height: 52px;
+    padding: 0 !important;
+  }
+
+  #question-modal .question-detail-info .question-banner {
+    flex: 1;
+    min-width: 0;
+    overflow: visible !important;
+  }
+
+  /* Three lines fit, which the longest skill names need. */
+  #question-modal .question-banner th {
+    line-height: 12px !important;
+  }
+
+  #question-modal .question-banner td {
+    font-size: 12px !important;
+    line-height: 13px !important;
+  }
+
+  #question-modal #question-card {
+    border-top: 0 !important;
+  }
 }
 
 .question-banner .difficulty-indicator,
@@ -182,21 +235,61 @@
   display: none;
 }
 
-#question-card .answer-content > h5 {
+#question-modal #question-card :is(.question-content, .answer-content) {
+  padding: 14px 20px !important;
+}
+
+#question-modal #question-card .answer-content > h5 {
+  margin-bottom: 6px !important;
   color: var(--qb-ink);
   font-family: var(--qb-font) !important;
+  font-size: 14px !important;
+  line-height: 18px !important;
+}
+
+#question-modal #question-card .answer-choices {
+  margin-top: 0 !important;
+  margin-bottom: 4px !important;
 }
 
 /* Popup footer */
 
+#question-modal .footer {
+  grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr) !important;
+  align-items: center;
+  gap: 6px 12px !important;
+  padding: 6px 12px 9px !important;
+}
+
+#question-modal .footer .left-actions {
+  gap: 14px !important;
+}
+
+/* The site moves this checkbox to its own row while it still fits beside Back. */
+@media (min-width: 768px) {
+  #question-modal .footer {
+    grid-template-rows: auto !important;
+  }
+
+  #question-modal .footer .inline-rationale-toggle {
+    display: flex !important;
+  }
+
+  #question-modal .footer .outer-rationale-toggle {
+    display: none !important;
+  }
+}
+
 #question-modal .footer .cb-btn {
+  padding: 5px 16px !important;
   border: 2px solid var(--qb-line) !important;
-  border-radius: 14px !important;
+  border-radius: 11px !important;
   background: #ffffff !important;
-  box-shadow: 0 4px 0 var(--qb-line) !important;
+  box-shadow: 0 3px 0 var(--qb-line) !important;
   color: var(--qb-ink) !important;
   font-family: var(--qb-font) !important;
   font-weight: 600 !important;
+  line-height: 22px !important;
   text-decoration: none !important;
   vertical-align: bottom;
   transition: transform 90ms, box-shadow 90ms;
@@ -204,7 +297,7 @@
 
 #question-modal .footer .cb-btn:hover:not(:disabled) {
   border-color: var(--qb-line-deep) !important;
-  box-shadow: 0 4px 0 var(--qb-line-deep) !important;
+  box-shadow: 0 3px 0 var(--qb-line-deep) !important;
 }
 
 #question-modal .footer .cb-btn:focus-visible {
@@ -219,7 +312,7 @@
   > .cb-btn:last-child:not(.question-bank-control) {
   border-color: var(--qb-blue) !important;
   background: var(--qb-blue) !important;
-  box-shadow: 0 4px 0 var(--qb-blue-deep) !important;
+  box-shadow: 0 3px 0 var(--qb-blue-deep) !important;
   color: #ffffff !important;
 }
 
@@ -227,7 +320,7 @@
   margin-right: 10px;
   border-color: var(--qb-yellow) !important;
   background: var(--qb-yellow) !important;
-  box-shadow: 0 4px 0 var(--qb-yellow-deep) !important;
+  box-shadow: 0 3px 0 var(--qb-yellow-deep) !important;
 }
 
 .question-bank-control::before {
@@ -245,7 +338,7 @@
 #question-modal .footer .cb-btn:active:not(:disabled),
 #question-modal .footer .cb-btn.question-bank-control-selected {
   box-shadow: 0 0 0 transparent !important;
-  transform: translateY(4px) !important;
+  transform: translateY(3px) !important;
 }
 
 #question-modal .footer .cb-btn.question-bank-control-selected {
@@ -485,7 +578,7 @@
 .answer-content .answer-choices ul.question-choice-list {
   display: flex !important;
   flex-direction: column !important;
-  gap: 16px !important;
+  gap: 11px !important;
   margin: 0 !important;
   padding: 0 !important;
   list-style: none !important;
@@ -504,14 +597,14 @@
   --key: var(--qb-line);
   display: flex !important;
   align-items: center !important;
-  gap: 16px;
+  gap: 12px;
   flex: 1;
   min-width: 0;
-  min-height: 68px;
+  min-height: 48px;
   box-sizing: border-box;
-  padding: 10px 18px 10px 14px;
+  padding: 6px 14px 6px 10px;
   border: 2px solid var(--key) !important;
-  border-radius: 18px;
+  border-radius: 14px;
   background: #ffffff !important;
   box-shadow: 0 4px 0 var(--key);
   color: #111111 !important;
@@ -543,18 +636,18 @@
 .question-choice-letter {
   position: relative;
   display: inline-flex;
-  flex: 0 0 38px;
+  flex: 0 0 32px;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 32px;
+  height: 32px;
   box-sizing: border-box;
   border: 2px solid var(--qb-line-deep);
   border-radius: 50%;
   background: #ffffff;
   color: var(--qb-ink);
   font-family: var(--qb-font);
-  font-size: 17px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1;
 }

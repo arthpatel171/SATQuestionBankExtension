@@ -75,9 +75,15 @@
       >
       <span id="mistakes-log-count">0 entries</span>
     </div>
+    <p id="log-transfer-status" role="status" aria-live="polite"></p>
     <p id="mistakes-log-empty">No mistakes saved yet.</p>
     <div class="mistakes-list" id="mistakes-log-body" aria-live="polite"></div>
     <p id="mistakes-log-status" role="status" aria-live="polite"></p>
+    <div class="log-transfer" role="group" aria-label="Import or export mistakes log">
+      <button type="button" id="import-log" title="Add entries from a JSON file">Import</button>
+      <button type="button" id="export-log" title="Save the whole log as a JSON file" disabled>Export</button>
+    </div>
+    <input id="import-log-file" type="file" accept=".json,application/json" aria-label="Mistakes log JSON file" hidden>
   </section>
 
   <section id="progress-view" aria-labelledby="panel-title" hidden>
@@ -113,14 +119,7 @@
     hidden
   >
     <label id="error-notes-label" for="error-notes">Notes for Error Log</label>
-    <div id="error-reasons" class="error-reasons" role="group" aria-label="Add a common reason">
-      <button type="button">Misread it</button>
-      <button type="button">Careless slip</button>
-      <button type="button">Didn't know it</button>
-      <button type="button">Fell for a trap</button>
-      <button type="button">Rushed</button>
-    </div>
-    <textarea id="error-notes" rows="3" placeholder="What will you do differently next time?"></textarea>
+    <textarea id="error-notes" rows="3"></textarea>
     <button id="save-error-note" type="button">Save</button>
     <p id="error-note-status" role="status" aria-live="polite"></p>
   </section>
