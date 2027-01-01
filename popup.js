@@ -8,7 +8,13 @@
     review: "Review"
   };
   const questionList = document.querySelector("#question-list");
+  const filterButtons = Array.from(
+    document.querySelectorAll("#status-filters button")
+  );
   const emptyMessage = document.querySelector("#empty-message");
+
+  let activeFilter = null;
+  let currentStatuses = {};
 
   function getVisibleStatus(value) {
     if (value === "review") {
@@ -29,21 +35,46 @@
   }
 
   function render(statuses) {
-    statuses = statuses || {};
-    questionList.replaceChildren();
-    const questionIds = Object.keys(statuses)
-      .filter((questionId) => getVisibleStatus(statuses[questionId]))
-      .sort();
-    emptyMessage.hidden = questionIds.length > 0;
+    currentStatuses = statuses || {};
+    const questions = Object.keys(currentStatuses)
+      .map((id) => ({ id, status: getVisibleStatus(currentStatuses[id]) }))
+      .filter((question) => question.status)
+      .sort((first, second) => first.id.localeCompare(second.id));
+    const visible = questions.filter(
+      (question) => !activeFilter || question.status === activeFilter
+    );
 
-    questionIds.forEach((questionId) => {
-      const status = getVisibleStatus(statuses[questionId]);
-      const item = document.createElement("li");
-      item.className = `status-${status}`;
-      item.textContent = `${questionId} - ${statusLabels[status]}`;
-      questionList.appendChild(item);
+    filterButtons.forEach((button) => {
+      const { status } = button.dataset;
+      button.setAttribute("aria-pressed", String(status === activeFilter));
+      button.querySelector("strong").textContent = questions.filter(
+        (question) => question.status === status
+      ).length;
     });
+    emptyMessage.textContent = questions.length
+      ? "No questions with this status."
+      : "No questions marked yet.";
+    emptyMessage.hidden = visible.length > 0;
+
+    questionList.replaceChildren(
+      ...visible.map(({ id, status }) => {
+        const item = document.createElement("li");
+        item.dataset.status = status;
+        const label = document.createElement("span");
+        label.textContent = statusLabels[status];
+        item.append(id, label);
+        return item;
+      })
+    );
   }
+
+  filterButtons.forEach((button) => {
+    button.addEventListener("click", () => {
+      const { status } = button.dataset;
+      activeFilter = activeFilter === status ? null : status;
+      render(currentStatuses);
+    });
+  });
 
   function loadStatuses() {
     chrome.storage.local.get({ [statusesStorageKey]: {} }, (result) => {

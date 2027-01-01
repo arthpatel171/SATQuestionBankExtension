@@ -3,36 +3,69 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Question Stopwatch</title>
+  <title>SAT practice</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="stopwatch.css">
 </head>
 <body>
-  <header class="panel-header">
-    <h1 id="panel-title">Question stopwatch</h1>
-    <output id="desmos-elapsed-time" class="desmos-header-time" role="timer" aria-live="off">00:00:00</output>
-  </header>
+  <h1 id="panel-title" class="visually-hidden">Question timer</h1>
   <nav class="view-switch" aria-label="Side panel view">
     <span class="view-switch-indicator" aria-hidden="true"></span>
-    <button type="button" class="view-switch-option active" data-view="stopwatch" aria-pressed="true">
-      Stopwatch
+    <button type="button" class="view-switch-option active" data-view="stopwatch" aria-label="Timer" aria-pressed="true">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="14" r="7.5"></circle><path d="M12 14v-4M9.5 2.5h5M12 2.5v4"></path></svg>
+      <span id="tab-time">Timer</span>
     </button>
-    <button type="button" class="view-switch-option" data-view="mistakes" aria-pressed="false">
-      Mistakes log
+    <button type="button" class="view-switch-option" data-view="mistakes" aria-label="Mistakes log" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="17" rx="2.5"></rect><path d="M9 3h6v3.5H9zM9 12h6M9 16h4"></path></svg>
+      <span>Mistakes</span>
+    </button>
+    <button type="button" class="view-switch-option" data-view="progress" aria-label="Progress" aria-pressed="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-6M12 20V9M19 20V4"></path></svg>
+      <span>Progress</span>
     </button>
     <button type="button" class="view-switch-option" data-view="desmos" aria-label="Open Desmos calculator" aria-pressed="false" hidden>
-      Desmos
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17M7 16c3 0 4-10 7-10s3 5 6 5"></path></svg>
+      <span>Desmos</span>
     </button>
   </nav>
+
   <main id="stopwatch-view">
-    <section class="timer-card" aria-label="Question timer">
-      <p id="question-id">Waiting for a question</p>
-      <output id="elapsed-time" role="timer" aria-live="off">00:00:00</output>
-      <p id="timer-status" role="status" aria-live="polite">Waiting for a question</p>
+    <section class="timer-card" id="timer-card" data-state="idle" aria-label="Question timer">
+      <div class="dial">
+        <!-- The extension's logo, redrawn as a working stopwatch. -->
+        <svg viewBox="0 0 220 226" aria-hidden="true">
+          <g class="dial-body">
+            <rect x="88" y="2" width="44" height="18" rx="6"></rect>
+            <rect x="103" y="16" width="14" height="16"></rect>
+            <g transform="rotate(42 110 128)">
+              <rect x="97" y="8" width="26" height="15" rx="5"></rect>
+              <rect x="104" y="20" width="12" height="12"></rect>
+            </g>
+          </g>
+          <circle class="dial-track" cx="110" cy="128" r="88"></circle>
+          <circle id="dial-progress" class="dial-progress" cx="110" cy="128" r="88" pathLength="100" transform="rotate(-90 110 128)"></circle>
+        </svg>
+        <div class="dial-face">
+          <output id="elapsed-time" role="timer" aria-live="off">0:00</output>
+          <span id="pace-target"></span>
+        </div>
+      </div>
+      <p id="timer-status" role="status" aria-live="polite">Ready when you are</p>
+      <p id="question-id">Open a question to start the clock.</p>
+    </section>
+
+    <section class="today-card" aria-labelledby="today-heading">
+      <div class="card-heading">
+        <h2 id="today-heading">Today</h2>
+        <span id="today-count">0 of 10</span>
+      </div>
+      <ol id="today-sheet" class="answer-sheet"></ol>
+      <p id="today-message"></p>
     </section>
   </main>
+
   <section id="mistakes-log-view" aria-labelledby="panel-title" hidden>
     <div class="log-toolbar">
-      <span id="mistakes-log-count" class="count-pill">0 entries</span>
       <input
         id="mistakes-log-search"
         class="search-input"
@@ -40,11 +73,31 @@
         placeholder="Search ID, domain, or notes"
         aria-label="Search mistakes log"
       >
+      <span id="mistakes-log-count">0 entries</span>
     </div>
-    <p id="mistakes-log-empty">No SAT mistakes saved yet.</p>
+    <p id="mistakes-log-empty">No mistakes saved yet.</p>
     <div class="mistakes-list" id="mistakes-log-body" aria-live="polite"></div>
     <p id="mistakes-log-status" role="status" aria-live="polite"></p>
   </section>
+
+  <section id="progress-view" aria-labelledby="panel-title" hidden>
+    <dl class="stat-row">
+      <div><dd id="stat-streak">0</dd><dt>day streak</dt></div>
+      <div><dd id="stat-answered">0</dd><dt>answered</dt></div>
+      <div><dd id="stat-accuracy">–</dd><dt>correct</dt></div>
+    </dl>
+    <div class="goal-row">
+      <span id="goal-label">Daily goal</span>
+      <div class="goal-stepper" role="group" aria-labelledby="goal-label">
+        <button type="button" id="goal-decrease" aria-label="Lower daily goal">−</button>
+        <output id="goal-value" aria-live="polite">10</output>
+        <button type="button" id="goal-increase" aria-label="Raise daily goal">+</button>
+      </div>
+    </div>
+    <p id="progress-tip"></p>
+    <div id="domain-list"></div>
+  </section>
+
   <section id="desmos-view" aria-label="Desmos graphing calculator" hidden>
     <iframe
       src="https://www.desmos.com/testing/cb-sat-ap/graphing"
@@ -52,6 +105,7 @@
       loading="lazy"
     ></iframe>
   </section>
+
   <section
     id="error-notes-section"
     class="error-notes"
@@ -59,11 +113,19 @@
     hidden
   >
     <label id="error-notes-label" for="error-notes">Notes for Error Log</label>
-    <textarea id="error-notes" rows="6"></textarea>
+    <div id="error-reasons" class="error-reasons" role="group" aria-label="Add a common reason">
+      <button type="button">Misread it</button>
+      <button type="button">Careless slip</button>
+      <button type="button">Didn't know it</button>
+      <button type="button">Fell for a trap</button>
+      <button type="button">Rushed</button>
+    </div>
+    <textarea id="error-notes" rows="3" placeholder="What will you do differently next time?"></textarea>
     <button id="save-error-note" type="button">Save</button>
     <p id="error-note-status" role="status" aria-live="polite"></p>
   </section>
   <script src="confetti.js"></script>
+  <script src="practice-log.js"></script>
   <script src="stopwatch.js"></script>
 </body>
 </html>

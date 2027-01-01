@@ -7,16 +7,21 @@ const panelTitleElement = document.querySelector("#panel-title");
 const stopwatchViewElement = document.querySelector("#stopwatch-view");
 const mistakesLogViewElement = document.querySelector("#mistakes-log-view");
 const desmosViewElement = document.querySelector("#desmos-view");
-const desmosElapsedTimeElement = document.querySelector("#desmos-elapsed-time");
+const tabTimeElement = document.querySelector("#tab-time");
+const progressViewElement = document.querySelector("#progress-view");
 const viewSwitchElement = document.querySelector(".view-switch");
 const viewSwitchOptions = Array.from(
   document.querySelectorAll(".view-switch-option")
 );
 const questionIdElement = document.querySelector("#question-id");
 const elapsedTimeElement = document.querySelector("#elapsed-time");
+const timerCardElement = document.querySelector("#timer-card");
+const dialProgressElement = document.querySelector("#dial-progress");
+const paceTargetElement = document.querySelector("#pace-target");
 const timerStatusElement = document.querySelector("#timer-status");
 const errorNotesSectionElement = document.querySelector("#error-notes-section");
 const errorNotesElement = document.querySelector("#error-notes");
+const errorReasonsElement = document.querySelector("#error-reasons");
 const saveErrorNoteButton = document.querySelector("#save-error-note");
 const errorNoteStatusElement = document.querySelector("#error-note-status");
 const mistakesLogBodyElement = document.querySelector("#mistakes-log-body");
@@ -24,6 +29,34 @@ const mistakesLogEmptyElement = document.querySelector("#mistakes-log-empty");
 const mistakesLogStatusElement = document.querySelector("#mistakes-log-status");
 const mistakesLogCountElement = document.querySelector("#mistakes-log-count");
 const mistakesLogSearchElement = document.querySelector("#mistakes-log-search");
+const todaySheetElement = document.querySelector("#today-sheet");
+const todayCountElement = document.querySelector("#today-count");
+const todayMessageElement = document.querySelector("#today-message");
+const goalValueElement = document.querySelector("#goal-value");
+const goalDecreaseButton = document.querySelector("#goal-decrease");
+const goalIncreaseButton = document.querySelector("#goal-increase");
+const progressTipElement = document.querySelector("#progress-tip");
+const domainListElement = document.querySelector("#domain-list");
+const goalStep = 5;
+const maxGoal = 50;
+const domainsBySection = {
+  "Reading and Writing": [
+    "Information and Ideas",
+    "Craft and Structure",
+    "Expression of Ideas",
+    "Standard English Conventions"
+  ],
+  Math: [
+    "Algebra",
+    "Advanced Math",
+    "Problem-Solving and Data Analysis",
+    "Geometry and Trigonometry"
+  ]
+};
+const bubbleIcons = {
+  correct: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 13 5 5 9-11"></path></svg>',
+  incorrect: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg>'
+};
 const desmosDomains = new Set([
   "Algebra",
   "Advanced Math",
@@ -39,16 +72,23 @@ let mistakesLogWriteQueue = Promise.resolve();
 let editingMistakeQuestionId = null;
 let currentMistakeEntries = [];
 let currentPanelView = "stopwatch";
+let isOpeningQuestion = false;
+let practiceEntries = null;
+let dailyGoal = PracticeLog.defaultGoal;
+let renderedDay = null;
 
-function formatElapsedTime(milliseconds) {
-  const totalSeconds = Math.floor(Math.max(0, milliseconds) / 1000);
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
+// Unchanged text is left alone so screen readers do not repeat it every tick.
+function setText(element, text) {
+  if (element.textContent !== text) {
+    element.textContent = text;
+  }
+}
 
-  return [hours, minutes, seconds]
-    .map((value) => String(value).padStart(2, "0"))
-    .join(":");
+function renderDial(state, progress, time) {
+  timerCardElement.dataset.state = state;
+  dialProgressElement.style.strokeDasharray = `${progress * 100} 100`;
+  elapsedTimeElement.classList.toggle("has-hours", time.length > 5);
+  setText(elapsedTimeElement, time);
 }
 
 function renderStopwatch() {
@@ -56,10 +96,11 @@ function renderStopwatch() {
     displayedTimerStartedAt = null;
     errorNotesElement.value = "";
     updateErrorNotesVisibility();
-    questionIdElement.textContent = "Waiting for a question";
-    elapsedTimeElement.textContent = "00:00:00";
-    desmosElapsedTimeElement.textContent = "00:00:00";
-    timerStatusElement.textContent = "Choose a question to start";
+    renderDial("idle", 0, "0:00");
+    setText(tabTimeElement, "Timer");
+    setText(paceTargetElement, "");
+    setText(timerStatusElement, "Ready when you are");
+    setText(questionIdElement, "Open a question to start the clock.");
     updateDesmosAvailability(null);
     return;
   }
@@ -74,14 +115,215 @@ function renderStopwatch() {
     savedErrorNoteKey = null;
   }
   updateErrorNotesVisibility();
+
   const isRunning = currentTimer.stoppedAt === null;
   const endTime = isRunning ? Date.now() : currentTimer.stoppedAt;
-  questionIdElement.textContent = `Question ID: ${currentTimer.questionId}`;
-  const elapsedTime = formatElapsedTime(endTime - currentTimer.startedAt);
-  elapsedTimeElement.textContent = elapsedTime;
-  desmosElapsedTimeElement.textContent = elapsedTime;
-  timerStatusElement.textContent = isRunning ? "Running" : "Stopped";
+  const elapsed = Math.max(0, endTime - currentTimer.startedAt);
+  const time = PracticeLog.formatDuration(elapsed);
+  const pace = PracticeLog.paceBySection[currentTimer.section];
+  const isOverPace = Boolean(pace) && elapsed > pace;
+  const outcome = isRunning ? null : currentTimer.answerOutcome;
+  const state = outcome || (isOverPace ? "over" : "running");
+
+  renderDial(state, pace ? Math.min(1, elapsed / pace) : 0, time);
+  setText(tabTimeElement, currentPanelView === "stopwatch" ? "Timer" : time);
+  setText(
+    paceTargetElement,
+    pace ? `SAT pace ${PracticeLog.formatDuration(pace)}` : ""
+  );
+  setText(questionIdElement, `Question ID: ${currentTimer.questionId}`);
+
+  let status = isOverPace ? "Past SAT pace, keep going" : "Clock's running";
+  if (!isRunning) {
+    const paceSummary = PracticeLog.describePace(elapsed, currentTimer.section);
+    const result = { correct: "Correct", incorrect: "Missed it" }[outcome];
+    status = [result || "Stopped", paceSummary].filter(Boolean).join(" · ");
+  }
+  setText(timerStatusElement, status);
   updateDesmosAvailability(currentTimer);
+}
+
+function pluralize(count, noun) {
+  return `${count} ${noun}${count === 1 ? "" : "s"}`;
+}
+
+function getTodayMessage(answered, combo, streak) {
+  const messages = [];
+  if (answered === 0) {
+    messages.push(
+      streak > 0
+        ? `Answer one question to keep your ${streak}-day streak.`
+        : "Each answer you check fills in a bubble."
+    );
+  } else if (answered < dailyGoal) {
+    messages.push(`${pluralize(dailyGoal - answered, "question")} to go.`);
+  } else {
+    messages.push("Goal reached. Anything more is a bonus.");
+  }
+  if (answered > 0 && combo > 1) {
+    messages.push(`${combo} right in a row.`);
+  }
+  if (answered > 0 && streak > 1) {
+    messages.push(`${streak}-day streak.`);
+  }
+  return messages.join(" ");
+}
+
+function renderToday(entries, newAttemptId) {
+  const today = PracticeLog.getTodayEntries(entries);
+  const shown = today.slice(-maxGoal);
+  const firstNumber = today.length - shown.length + 1;
+  const bubbleCount = Math.max(dailyGoal, shown.length);
+
+  todaySheetElement.replaceChildren(
+    ...Array.from({ length: bubbleCount }, (unused, index) => {
+      const entry = shown[index];
+      const number = firstNumber + index;
+      const bubble = document.createElement("li");
+      if (entry) {
+        bubble.className = entry.outcome;
+        bubble.classList.toggle("just-filled", entry.attemptId === newAttemptId);
+        bubble.innerHTML = bubbleIcons[entry.outcome];
+        bubble.title = `${entry.questionId}: ${entry.outcome}`;
+        bubble.setAttribute("aria-label", `${number}, ${entry.outcome}`);
+      } else {
+        bubble.textContent = number;
+        bubble.setAttribute("aria-hidden", "true");
+      }
+      return bubble;
+    })
+  );
+  todayCountElement.textContent = `${today.length} of ${dailyGoal}`;
+  todayMessageElement.textContent = getTodayMessage(
+    today.length,
+    PracticeLog.getCombo(today),
+    PracticeLog.getDayStreak(entries)
+  );
+}
+
+function createDomainRow(name, stats) {
+  const row = document.createElement("div");
+  row.className = "domain-row";
+  const heading = document.createElement("div");
+  heading.className = "domain-row-heading";
+  const label = document.createElement("span");
+  label.textContent = name;
+  const value = document.createElement("strong");
+  value.textContent = stats.answered ? `${stats.accuracy}%` : "–";
+  heading.append(label, value);
+
+  const meter = document.createElement("div");
+  meter.className = "domain-meter";
+  meter.setAttribute("aria-hidden", "true");
+  const fill = document.createElement("span");
+  fill.style.width = `${stats.accuracy || 0}%`;
+  meter.appendChild(fill);
+
+  const detail = document.createElement("div");
+  detail.className = "domain-row-detail";
+  detail.textContent = stats.answered
+    ? `${stats.correct} of ${stats.answered} correct, ${PracticeLog.formatDuration(stats.averageMs)} average`
+    : "Not practiced yet";
+  row.append(heading, meter, detail);
+  return row;
+}
+
+function getProgressTip(answered, domains) {
+  if (!answered) {
+    return "Check an answer and your accuracy for each domain shows up here.";
+  }
+  // Fewer answers than this say little about a domain.
+  const weakest = domains
+    .filter(({ stats }) => stats.answered >= 3 && stats.accuracy < 100)
+    .sort((first, second) => first.stats.accuracy - second.stats.accuracy)[0];
+  return weakest
+    ? `${weakest.name} is your best place to gain points right now.`
+    : "Answer a few more in each domain to see where to focus.";
+}
+
+function renderProgress(entries) {
+  const firstAnswers = PracticeLog.getFirstAnswers(entries);
+  const totals = PracticeLog.getStats(firstAnswers);
+  document.querySelector("#stat-streak").textContent =
+    PracticeLog.getDayStreak(entries);
+  document.querySelector("#stat-answered").textContent = totals.answered;
+  document.querySelector("#stat-accuracy").textContent =
+    totals.accuracy === null ? "–" : `${totals.accuracy}%`;
+  goalValueElement.textContent = dailyGoal;
+  goalDecreaseButton.disabled = dailyGoal <= goalStep;
+  goalIncreaseButton.disabled = dailyGoal >= maxGoal;
+
+  const allDomains = [];
+  const sections = Object.entries(domainsBySection).map(([section, names]) => {
+    const card = document.createElement("section");
+    card.className = "domain-section";
+    const heading = document.createElement("h2");
+    heading.textContent = section;
+    card.appendChild(heading);
+    names.forEach((name) => {
+      const stats = PracticeLog.getStats(
+        firstAnswers.filter((entry) => entry.domain === name)
+      );
+      allDomains.push({ name, stats });
+      card.appendChild(createDomainRow(name, stats));
+    });
+    return card;
+  });
+  domainListElement.replaceChildren(...sections);
+  progressTipElement.textContent = getProgressTip(totals.answered, allDomains);
+}
+
+function renderPractice(newAttemptId = null) {
+  if (!practiceEntries) {
+    return;
+  }
+  renderedDay = PracticeLog.getDayKey(Date.now());
+  renderToday(practiceEntries, newAttemptId);
+  renderProgress(practiceEntries);
+}
+
+function loadPractice() {
+  chrome.storage.local.get(
+    {
+      [PracticeLog.storageKey]: [],
+      [PracticeLog.goalStorageKey]: PracticeLog.defaultGoal
+    },
+    (result) => {
+      if (chrome.runtime.lastError) {
+        console.error("Unable to load practice.", chrome.runtime.lastError);
+        todayMessageElement.textContent = "Unable to load today's practice.";
+        return;
+      }
+      // A change event during the load is newer than this result.
+      practiceEntries ??= result[PracticeLog.storageKey];
+      dailyGoal = result[PracticeLog.goalStorageKey];
+      renderPractice();
+    }
+  );
+}
+
+function updatePracticeEntries(entries) {
+  const previous = practiceEntries || [];
+  practiceEntries = entries;
+  const isNewAnswer = entries.length > previous.length;
+  renderPractice(isNewAnswer ? entries.at(-1).attemptId : null);
+
+  const reachedGoal =
+    isNewAnswer &&
+    PracticeLog.getTodayEntries(previous).length < dailyGoal &&
+    PracticeLog.getTodayEntries(entries).length >= dailyGoal;
+  if (reachedGoal) {
+    launchConfetti(window.innerWidth / 2, window.innerHeight / 2);
+  }
+}
+
+function changeDailyGoal(change) {
+  const goal = Math.min(maxGoal, Math.max(goalStep, dailyGoal + change));
+  chrome.storage.local.set({ [PracticeLog.goalStorageKey]: goal }, () => {
+    if (chrome.runtime.lastError) {
+      console.error("Unable to save the daily goal.", chrome.runtime.lastError);
+    }
+  });
 }
 
 function updateDesmosAvailability(timer) {
@@ -91,7 +333,7 @@ function updateDesmosAvailability(timer) {
     (option) => option.dataset.view === "desmos"
   );
   desmosOption.hidden = !isAvailable;
-  viewSwitchElement.classList.toggle("has-desmos", isAvailable);
+  viewSwitchElement.style.setProperty("--view-count", isAvailable ? 4 : 3);
 
   if (!isAvailable && currentPanelView === "desmos") {
     showView("stopwatch");
@@ -112,7 +354,7 @@ function renderMistakesLog(entries) {
     : `${allEntries.length} ${allEntries.length === 1 ? "entry" : "entries"}`;
   mistakesLogEmptyElement.textContent = allEntries.length
     ? "No matching mistakes found."
-    : "No SAT mistakes saved yet.";
+    : "No mistakes saved yet. When you miss a question, write down why and it lands here to review before test day.";
   mistakesLogEmptyElement.hidden = savedEntries.length > 0;
 
   savedEntries.forEach((entry) => {
@@ -121,23 +363,21 @@ function renderMistakesLog(entries) {
 
     const heading = document.createElement("div");
     heading.className = "mistake-card-heading";
-    const details = document.createElement("div");
-    details.className = "mistake-card-details";
 
     const questionButton = document.createElement("button");
     questionButton.type = "button";
     questionButton.className = "log-question-link";
     questionButton.textContent = entry.questionId;
+    questionButton.title = "Try this question again";
     questionButton.addEventListener("click", () => {
-      openQuestionFromMistakesLog(entry.questionId);
+      openQuestionFromMistakesLog(entry);
     });
-    details.appendChild(questionButton);
+    heading.appendChild(questionButton);
 
     const domainBadge = document.createElement("span");
     domainBadge.className = "domain-badge";
+    domainBadge.dataset.section = entry.section || "";
     domainBadge.textContent = entry.domain;
-    details.appendChild(domainBadge);
-    heading.appendChild(details);
 
     let editor = null;
     const actions = document.createElement("div");
@@ -200,7 +440,7 @@ function renderMistakesLog(entries) {
     }
 
     heading.appendChild(actions);
-    card.appendChild(heading);
+    card.append(heading, domainBadge);
 
     if (editor) {
       card.appendChild(editor);
@@ -211,6 +451,13 @@ function renderMistakesLog(entries) {
       notes.textContent = entry.notes;
       notes.addEventListener("dblclick", startEditing);
       card.appendChild(notes);
+    }
+
+    if (entry.answer) {
+      const answer = document.createElement("p");
+      answer.className = "mistake-card-answer";
+      answer.textContent = `You answered ${entry.answer}`;
+      card.appendChild(answer);
     }
 
     mistakesLogBodyElement.appendChild(card);
@@ -263,10 +510,17 @@ function saveEditedMistakeNote(questionId, notes) {
   );
 }
 
-function openQuestionFromMistakesLog(questionId) {
+function openQuestionFromMistakesLog({ questionId, section, domain }) {
+  if (isOpeningQuestion) {
+    return;
+  }
+
+  isOpeningQuestion = true;
+  mistakesLogStatusElement.textContent = `Finding question ${questionId}…`;
   chrome.runtime.sendMessage(
-    { type: "openQuestionFromMistakeLog", questionId },
+    { type: "openQuestionFromMistakeLog", questionId, section, domain },
     (response) => {
+      isOpeningQuestion = false;
       const error = chrome.runtime.lastError;
       if (error || !response?.success) {
         console.error(
@@ -274,7 +528,7 @@ function openQuestionFromMistakesLog(questionId) {
           error || questionId
         );
         mistakesLogStatusElement.textContent =
-          "Unable to open that question in the active Question Bank tab.";
+          "Couldn't find that question. Make sure this tab is on the Question Bank's search or results page, then try again.";
         return;
       }
 
@@ -327,16 +581,18 @@ function showView(viewName) {
   currentPanelView = viewName;
   stopwatchViewElement.hidden = viewName !== "stopwatch";
   mistakesLogViewElement.hidden = viewName !== "mistakes";
+  progressViewElement.hidden = viewName !== "progress";
   desmosViewElement.hidden = viewName !== "desmos";
   panelTitleElement.textContent =
-    viewName === "mistakes"
-      ? "SAT mistakes log"
-      : viewName === "desmos"
-        ? "Desmos"
-        : "Question stopwatch";
-  viewSwitchElement.classList.toggle("show-mistakes", viewName === "mistakes");
-  viewSwitchElement.classList.toggle("show-desmos", viewName === "desmos");
-  document.body.classList.toggle("desmos-mode", viewName === "desmos");
+    {
+      mistakes: "SAT mistakes log",
+      progress: "Progress",
+      desmos: "Desmos"
+    }[viewName] || "Question timer";
+  viewSwitchElement.style.setProperty(
+    "--view-index",
+    viewSwitchOptions.findIndex((option) => option.dataset.view === viewName)
+  );
   viewSwitchOptions.forEach((option) => {
     const isActive = option.dataset.view === viewName;
     option.classList.toggle("active", isActive);
@@ -539,6 +795,15 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
     renderStopwatch();
   }
 
+  if (areaName === "local" && changes[PracticeLog.goalStorageKey]) {
+    dailyGoal =
+      changes[PracticeLog.goalStorageKey].newValue || PracticeLog.defaultGoal;
+    renderPractice();
+  }
+  if (areaName === "local" && changes[PracticeLog.storageKey]) {
+    updatePracticeEntries(changes[PracticeLog.storageKey].newValue || []);
+  }
+
   if (areaName === "local" && changes[mistakesLogStorageKey]) {
     mistakesLogRevision += 1;
     const entries = changes[mistakesLogStorageKey].newValue || [];
@@ -556,12 +821,32 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 viewSwitchOptions.forEach((option) => {
   option.addEventListener("click", () => {
     showView(option.dataset.view);
+    renderStopwatch();
   });
 });
 mistakesLogSearchElement.addEventListener("input", () => {
   renderMistakesLog(currentMistakeEntries);
 });
 saveErrorNoteButton.addEventListener("click", saveErrorNote);
+errorReasonsElement.addEventListener("click", (event) => {
+  const button = event.target.closest("button");
+  if (!button) {
+    return;
+  }
+  const notes = errorNotesElement.value.trimEnd();
+  errorNotesElement.value = `${notes}${notes ? " " : ""}${button.textContent}. `;
+  errorNoteStatusElement.textContent = "";
+  errorNotesElement.focus();
+});
+goalDecreaseButton.addEventListener("click", () => changeDailyGoal(-goalStep));
+goalIncreaseButton.addEventListener("click", () => changeDailyGoal(goalStep));
 
 loadStopwatch();
-window.setInterval(renderStopwatch, 250);
+loadPractice();
+window.setInterval(() => {
+  renderStopwatch();
+  // Start a fresh answer sheet if the panel stays open past midnight.
+  if (renderedDay && renderedDay !== PracticeLog.getDayKey(Date.now())) {
+    renderPractice();
+  }
+}, 250);

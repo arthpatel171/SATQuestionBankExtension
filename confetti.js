@@ -8,13 +8,12 @@ const launchConfetti = (() => {
     "position:fixed;inset:0;z-index:2147483647;width:100%;height:100%;pointer-events:none";
   const context = canvas.getContext("2d");
   const colors = [
-    "#2563eb",
-    "#3b82f6",
-    "#60a5fa",
-    "#10b981",
-    "#f59e0b",
-    "#ec4899",
-    "#8b5cf6"
+    "#3550e8",
+    "#8fa1ff",
+    "#ff871f",
+    "#12c96b",
+    "#ffd02e",
+    "#e0344c"
   ];
   const frameDuration = 1000 / 60;
   let particles = [];

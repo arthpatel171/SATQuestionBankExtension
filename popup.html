@@ -3,12 +3,18 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Question statuses</title>
+  <title>Your questions</title>
+  <link rel="stylesheet" href="theme.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
   <main>
-    <h1>Question statuses</h1>
+    <h1>Your questions</h1>
+    <div id="status-filters" class="status-filters" role="group" aria-label="Filter by status">
+      <button type="button" data-status="correct" aria-pressed="false"><strong>0</strong> Correct</button>
+      <button type="button" data-status="incorrect" aria-pressed="false"><strong>0</strong> Incorrect</button>
+      <button type="button" data-status="review" aria-pressed="false"><strong>0</strong> Review</button>
+    </div>
     <p id="empty-message">No questions marked yet.</p>
     <ul id="question-list" aria-live="polite"></ul>
   </main>

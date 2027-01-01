@@ -1,0 +1,81 @@
+/* Shared by the side panel and the options page. content.css repeats the
+   colors because it is injected into the Question Bank page. */
+@font-face {
+  font-family: "Lexend";
+  src: url("fonts/Lexend.woff2") format("woff2");
+  font-weight: 400 800;
+  font-display: swap;
+}
+
+:root {
+  color-scheme: light;
+  --ink: #16204a;
+  --ink-muted: #596389;
+  --page: #e6ecfb;
+  --surface: #ffffff;
+  --line: #cdd6ef;
+  --blue: #3550e8;
+  --blue-deep: #2338b0;
+  --blue-soft: #dfe5ff;
+  --orange: #ff871f;
+  --green: #12c96b;
+  --green-deep: #08713b;
+  --green-soft: #d5f7e4;
+  --red: #e0344c;
+  --red-deep: #ae1d33;
+  --red-soft: #ffe1e5;
+  --yellow: #ffd02e;
+  --yellow-deep: #d9a500;
+  --radius: 18px;
+}
+
+* {
+  box-sizing: border-box;
+  scrollbar-color: #a9b6dd transparent;
+  scrollbar-width: thin;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font-family: "Lexend", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+h1,
+h2,
+h3,
+p,
+ul {
+  margin: 0;
+}
+
+:focus-visible {
+  outline: 3px solid var(--blue);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -29,9 +29,13 @@
   let questionStatusesLoading = false;
   let activeStopwatchQuestionId = null;
   let activeStopwatchMetadata = { section: null, domain: null };
+  let activeStopwatchStartedAt = null;
+  let activeStopwatchStoppedAt = null;
   let extensionContextInvalidated = false;
   let pageObserver = null;
   let preparedResultsTable = null;
+  let settledResultsTable = null;
+  let isOpeningLoggedQuestion = false;
   let questionPopupOpen = false;
   let sidePanelCloseTimer = null;
 
@@ -131,7 +135,7 @@
 
       if (
         !window.confirm(
-          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry, and its place in the answered count.`
+          `Clear all saved data for question ${questionId}? This removes its outcome, review flag, and mistake log entry, and its place in the answered count and your progress.`
         )
       ) {
         return;
@@ -149,10 +153,12 @@
         clearCurrentQuestionAnswerUi();
         activeStopwatchQuestionId = questionId;
         activeStopwatchMetadata = getQuestionMetadata();
+        activeStopwatchStartedAt = Date.now();
+        activeStopwatchStoppedAt = null;
         sendStopwatchMessage({
           type: "startQuestionStopwatch",
           questionId,
-          startedAt: Date.now(),
+          startedAt: activeStopwatchStartedAt,
           section: activeStopwatchMetadata.section,
           domain: activeStopwatchMetadata.domain
         });
@@ -217,10 +223,12 @@
 
     activeStopwatchQuestionId = questionId;
     activeStopwatchMetadata = metadata;
+    activeStopwatchStartedAt = Date.now();
+    activeStopwatchStoppedAt = null;
     sendStopwatchMessage({
       type: "startQuestionStopwatch",
       questionId,
-      startedAt: Date.now(),
+      startedAt: activeStopwatchStartedAt,
       section: metadata.section,
       domain: metadata.domain
     });
@@ -232,10 +240,11 @@
       return;
     }
 
+    activeStopwatchStoppedAt ??= Date.now();
     sendStopwatchMessage({
       type: "stopQuestionStopwatch",
       questionId,
-      stoppedAt: Date.now()
+      stoppedAt: activeStopwatchStoppedAt
     });
   }
 
@@ -253,6 +262,116 @@
       section: metadata.section,
       domain: metadata.domain
     });
+  }
+
+  // Adds the answer to the practice log and resolves with the entry for this
+  // question opening and the current run of correct answers.
+  function recordPractice(questionId, outcome, metadata, replaceOutcome) {
+    if (extensionContextInvalidated) {
+      return Promise.resolve(null);
+    }
+
+    const answeredAt = Date.now();
+    const startedAt = activeStopwatchStartedAt ?? answeredAt;
+    const attempt = {
+      attemptId: `${questionId}:${startedAt}`,
+      questionId,
+      outcome,
+      section: metadata.section,
+      domain: metadata.domain,
+      answeredAt,
+      elapsedMs: Math.max(0, (activeStopwatchStoppedAt ?? answeredAt) - startedAt)
+    };
+    const recorded = questionStatusWriteQueue.then(async () => {
+      const result = await chrome.storage.local.get({
+        [PracticeLog.storageKey]: []
+      });
+      const entries = PracticeLog.addAttempt(
+        result[PracticeLog.storageKey],
+        attempt,
+        replaceOutcome
+      );
+      await chrome.storage.local.set({ [PracticeLog.storageKey]: entries });
+      return {
+        entry: entries.find((entry) => entry.attemptId === attempt.attemptId),
+        combo: PracticeLog.getCombo(PracticeLog.getTodayEntries(entries))
+      };
+    });
+    questionStatusWriteQueue = recorded.catch(() => {});
+    return recorded.catch((error) => {
+      handleExtensionApiError(error, "Unable to save practice progress.");
+      return null;
+    });
+  }
+
+  function clearAnswerResult(container) {
+    container.querySelector(":scope > .question-result")?.remove();
+  }
+
+  // The wording must not contain "Correct Answer:", which the answer checker
+  // searches the page for.
+  async function showAnswerResult(container, isCorrect, answer, practice) {
+    clearAnswerResult(container);
+    const result = document.createElement("div");
+    result.className = "question-result";
+    result.dataset.outcome = isCorrect ? "correct" : "incorrect";
+    result.setAttribute("role", "alert");
+
+    const text = document.createElement("div");
+    text.className = "question-result-text";
+    const title = document.createElement("strong");
+    title.textContent = isCorrect ? "Correct!" : "Not this one.";
+    if (!isCorrect && answer) {
+      title.textContent += ` The answer is ${answer}.`;
+    }
+    const detail = document.createElement("span");
+    detail.textContent = isCorrect
+      ? "Nice work."
+      : "Jot down why in the side panel so it doesn't get you twice.";
+    text.append(title, detail);
+
+    const explain = document.createElement("button");
+    explain.type = "button";
+    explain.textContent = "See why";
+    explain.addEventListener("click", showExplanation);
+    result.append(text, explain);
+    container.appendChild(result);
+
+    const recorded = await practice;
+    if (!isCorrect || !recorded || !result.isConnected) {
+      return;
+    }
+    if (recorded.entry.outcome !== "correct") {
+      detail.textContent = "Got it on another try. Your first answer is the one that counts.";
+      return;
+    }
+    const pace = PracticeLog.describePace(
+      recorded.entry.elapsedMs,
+      recorded.entry.section
+    );
+    detail.textContent =
+      [pace, recorded.combo > 1 ? `${recorded.combo} right in a row` : ""]
+        .filter(Boolean)
+        .join(" · ") || "Nice work.";
+  }
+
+  function showExplanation() {
+    const dialog =
+      getQuestionIdElement()?.closest(".cb-modal-container") || document;
+    const checkbox = getRationaleCheckbox(dialog);
+    if (checkbox && !checkbox.checked) {
+      checkbox.click();
+    }
+    const reduceMotion = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    // The site adds the explanation after the checkbox changes.
+    window.setTimeout(() => {
+      dialog.querySelector(".rationale")?.scrollIntoView({
+        behavior: reduceMotion ? "auto" : "smooth",
+        block: "start"
+      });
+    }, 150);
   }
 
   function createManualAnswerOverrideButtons(onChoose) {
@@ -343,6 +462,10 @@
   // Closes the panel only after a question popup closes, so a panel opened from
   // the toolbar icon stays open while no question has been opened.
   function closeSidePanelWithQuestionPopup() {
+    // Opening a logged question may replace the popup or the whole results page.
+    if (isOpeningLoggedQuestion) {
+      return;
+    }
     if (isQuestionPopupOpen()) {
       cancelSidePanelClose();
       questionPopupOpen = true;
@@ -394,16 +517,13 @@
           return;
         }
 
-        const questionButton = Array.from(
-          document.querySelectorAll("button.view-question-button[id]")
-        ).find((button) => button.id === message.questionId);
-        if (!questionButton) {
-          sendResponse({ success: false });
-          return;
-        }
-
-        questionButton.click();
-        sendResponse({ success: true });
+        openLoggedQuestion(message)
+          .catch((error) => {
+            handleExtensionApiError(error, "Unable to open the logged question.");
+            return false;
+          })
+          .then((success) => sendResponse({ success }));
+        return true;
       } catch (error) {
         handleExtensionApiError(error, "Unable to handle the question log request.");
         try {
@@ -562,6 +682,7 @@
           "question-bank-control-selected",
           statusRecord.review
         );
+        button.setAttribute("aria-pressed", String(statusRecord.review));
       });
   }
 
@@ -660,7 +781,8 @@
               {
                 [statusesStorageKey]: {},
                 [mistakesLogStorageKey]: [],
-                [answeredBySearchStorageKey]: {}
+                [answeredBySearchStorageKey]: {},
+                [PracticeLog.storageKey]: []
               },
               (result) => {
                 if (chrome.runtime.lastError) {
@@ -679,6 +801,9 @@
 
                 const storedMistakes = result[mistakesLogStorageKey];
                 const changes = {
+                  [PracticeLog.storageKey]: result[
+                    PracticeLog.storageKey
+                  ].filter((entry) => entry.questionId !== questionId),
                   [statusesStorageKey]: statuses,
                   [answeredBySearchStorageKey]: Object.fromEntries(
                     Object.entries(result[answeredBySearchStorageKey]).map(
@@ -820,6 +945,17 @@
           const metadata = getQuestionMetadata();
           saveQuestionOutcome(questionId, isCorrect ? "correct" : "incorrect");
           recordStopwatchAnswerOutcome(questionId, isCorrect, answer, metadata);
+          showAnswerResult(
+            list.parentElement,
+            isCorrect,
+            null,
+            recordPractice(
+              questionId,
+              isCorrect ? "correct" : "incorrect",
+              metadata,
+              true
+            )
+          );
         }
       });
       controls.classList.add("question-choice-manual-overrides");
@@ -1105,6 +1241,7 @@
   }
 
   function clearAnswerCheckResult(list) {
+    clearAnswerResult(list.parentElement);
     getAnswerOptions(list).forEach((option) => {
       option.parentElement.classList.remove(
         "question-choice-answer-correct",
@@ -1124,6 +1261,7 @@
 
   function clearCurrentQuestionAnswerUi() {
     document.querySelectorAll(answerChoicesSelector).forEach((list) => {
+      clearAnswerResult(list.parentElement);
       getAnswerOptions(list).forEach((option) => {
         option.setAttribute("aria-checked", "false");
         option.removeAttribute("aria-disabled");
@@ -1162,6 +1300,7 @@
     });
 
     document.querySelectorAll(".question-free-response").forEach((controls) => {
+      clearAnswerResult(controls);
       controls.classList.remove(
         "question-free-response-correct",
         "question-free-response-incorrect"
@@ -1297,6 +1436,17 @@
         isCorrect,
         selectedAnswer,
         questionMetadata
+      );
+      showAnswerResult(
+        list.parentElement,
+        isCorrect,
+        correctLetter,
+        recordPractice(
+          questionId,
+          isCorrect ? "correct" : "incorrect",
+          questionMetadata,
+          false
+        )
       );
     } else {
       console.error("Could not save the checked answer without a question ID.");
@@ -1616,9 +1766,7 @@
     const isCorrect = isEquivalentNumericAnswer(submittedAnswer, correctAnswerText);
     controls.classList.toggle("question-free-response-correct", isCorrect);
     controls.classList.toggle("question-free-response-incorrect", !isCorrect);
-    feedback.textContent = isCorrect
-      ? "Correct!"
-      : `Incorrect. Correct answer: ${correctAnswerText}`;
+    feedback.textContent = "";
 
     if (questionId) {
       const questionMetadata = getQuestionMetadata();
@@ -1628,6 +1776,17 @@
         isCorrect,
         submittedAnswer,
         questionMetadata
+      );
+      showAnswerResult(
+        controls,
+        isCorrect,
+        correctAnswerText.replace(/\s*[,;]\s*/g, " or "),
+        recordPractice(
+          questionId,
+          isCorrect ? "correct" : "incorrect",
+          questionMetadata,
+          false
+        )
       );
     } else {
       console.error("Could not save the checked answer without a question ID.");
@@ -1683,9 +1842,7 @@
       const manualOverrides = createManualAnswerOverrideButtons((isCorrect) => {
         controls.classList.toggle("question-free-response-correct", isCorrect);
         controls.classList.toggle("question-free-response-incorrect", !isCorrect);
-        feedback.textContent = isCorrect
-          ? "Marked correct."
-          : "Marked incorrect.";
+        feedback.textContent = "";
         const currentQuestionId = getQuestionId();
         const answer = input.value.trim();
         if (currentQuestionId && answer) {
@@ -1700,6 +1857,17 @@
             answer,
             metadata
           );
+          showAnswerResult(
+            controls,
+            isCorrect,
+            null,
+            recordPractice(
+              currentQuestionId,
+              isCorrect ? "correct" : "incorrect",
+              metadata,
+              true
+            )
+          );
         }
       });
       manualOverrides.classList.add("question-free-response-manual-overrides");
@@ -1710,6 +1878,7 @@
       feedback.setAttribute("aria-live", "polite");
 
       input.addEventListener("input", () => {
+        clearAnswerResult(controls);
         controls.classList.remove(
           "question-free-response-correct",
           "question-free-response-incorrect"
@@ -1735,6 +1904,7 @@
 
     if (controls.dataset.questionId !== questionId) {
       controls.dataset.questionId = questionId;
+      clearAnswerResult(controls);
       controls.classList.remove(
         "question-free-response-correct",
         "question-free-response-incorrect"
@@ -1821,7 +1991,11 @@
 
     preparedResultsTable = resultsTable;
     scrollToSearchCriteria();
+    await excludeActiveQuestions(resultsTable);
+    settledResultsTable = resultsTable;
+  }
 
+  async function excludeActiveQuestions(resultsTable) {
     for (let attempt = 0; attempt < 5; attempt += 1) {
       // Let the site finish processing the loaded results or the last click.
       await wait(150);
@@ -1850,6 +2024,165 @@
     }
 
     console.error('Could not turn on "Exclude Active Questions".');
+  }
+
+  async function waitFor(getValue, timeout = 10000) {
+    const startedAt = Date.now();
+    for (;;) {
+      const value = getValue();
+      if (value || Date.now() - startedAt > timeout) {
+        return value;
+      }
+      await wait(50);
+    }
+  }
+
+  function findByText(selector, text) {
+    const normalize = (value) => value.replace(/\s+/g, " ").trim().toLowerCase();
+    return Array.from(document.querySelectorAll(selector)).find(
+      (element) => normalize(element.textContent) === normalize(text)
+    );
+  }
+
+  function getQuestionButton(questionId) {
+    return Array.from(
+      document.querySelectorAll("button.view-question-button[id]")
+    ).find((button) => button.id === questionId);
+  }
+
+  // Opens a question on any page of the current results.
+  async function openQuestionInResults(questionId) {
+    if (!getQuestionButton(questionId)) {
+      const page = ResultsPager.findPage(questionId);
+      if (page === null) {
+        return false;
+      }
+      await ResultsPager.goToPage(page);
+      await waitFor(() => getQuestionButton(questionId), 2000);
+    }
+
+    getQuestionButton(questionId)?.click();
+    return Boolean(await waitFor(() => getQuestionId() === questionId, 3000));
+  }
+
+  // The question may be missing only because it is an active question.
+  async function openExcludedQuestion(questionId) {
+    const checkbox = getExcludeActiveQuestionsCheckbox();
+    if (!checkbox?.checked) {
+      return false;
+    }
+
+    checkbox.click();
+    const isListed = await waitFor(
+      () =>
+        getQuestionButton(questionId) ||
+        ResultsPager.findPage(questionId) !== null,
+      1000
+    );
+    if (isListed) {
+      return openQuestionInResults(questionId);
+    }
+    getExcludeActiveQuestionsCheckbox()?.click();
+    return false;
+  }
+
+  async function chooseSearchOption(text) {
+    const option = await waitFor(() => findByText("#search select option", text));
+    const select = option?.closest("select");
+    if (!select) {
+      return false;
+    }
+    select.value = option.value;
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+
+  async function searchForDomain(assessment, section, domain) {
+    findByText(".search-criteria button", "New Search")?.click();
+    if (
+      !(await chooseSearchOption(assessment)) ||
+      !(await chooseSearchOption(section))
+    ) {
+      return false;
+    }
+
+    const label = await waitFor(() => findByText("#search label", domain));
+    const checkbox =
+      label?.querySelector("input") || document.getElementById(label?.htmlFor);
+    if (!checkbox) {
+      return false;
+    }
+    if (!checkbox.checked) {
+      checkbox.click();
+    }
+
+    const searchButton = await waitFor(() => {
+      const button = findByText("#search button", "Search");
+      return button && !button.disabled ? button : null;
+    });
+    searchButton?.click();
+    return Boolean(
+      await waitFor(() => {
+        const table = document.querySelector("#results-table");
+        return table && table === settledResultsTable;
+      }, 20000)
+    );
+  }
+
+  async function findLoggedQuestion({ questionId, section, domain }) {
+    if (await openQuestionInResults(questionId)) {
+      return true;
+    }
+
+    const criteria = getSearchKey();
+    if (!criteria && !document.querySelector("#search select")) {
+      return false;
+    }
+    if (criteria.includes(domain) && (await openExcludedQuestion(questionId))) {
+      return true;
+    }
+    if (!section || !domain) {
+      return false;
+    }
+
+    document
+      .querySelector('#question-modal .cb-btn[data-cb-modal-close="true"]')
+      ?.click();
+    // The log does not record the assessment, so start with the current one.
+    const currentAssessment = criteria.match(/Assessment:\s*([^|]+)/)?.[1].trim();
+    const assessments = new Set([
+      currentAssessment || "SAT",
+      "SAT",
+      "PSAT/NMSQT & PSAT 10",
+      "PSAT 8/9"
+    ]);
+    for (const assessment of assessments) {
+      if (!(await searchForDomain(assessment, section, domain))) {
+        return false;
+      }
+      if (
+        (await openQuestionInResults(questionId)) ||
+        (await openExcludedQuestion(questionId))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async function openLoggedQuestion(entry) {
+    if (isOpeningLoggedQuestion) {
+      return false;
+    }
+
+    isOpeningLoggedQuestion = true;
+    try {
+      return await findLoggedQuestion(entry);
+    } finally {
+      isOpeningLoggedQuestion = false;
+      // Keep the panel open to show its message if no question was opened.
+      questionPopupOpen = isQuestionPopupOpen();
+    }
   }
 
   addQuestionResetButton();

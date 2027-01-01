@@ -97,7 +97,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         tabId,
         {
           type: "openQuestionFromMistakeLog",
-          questionId: message.questionId
+          questionId: message.questionId,
+          section: message.section,
+          domain: message.domain
         },
         (response) => {
           const error = chrome.runtime.lastError;
